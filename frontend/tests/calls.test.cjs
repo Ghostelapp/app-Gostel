@@ -166,8 +166,8 @@ test('system mute reaches the active media consumer', async () => {
 });
 
 function screenCallback(name, scope) {
-  const source = fs.readFileSync(path.resolve(__dirname, '../app/call/[id].tsx'), 'utf8');
-  const tree = ts.createSourceFile('call.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const source = fs.readFileSync(path.resolve(__dirname, '../src/useCallEngine.ts'), 'utf8');
+  const tree = ts.createSourceFile('call.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   let callback;
   function visit(node) {
     if (ts.isVariableDeclaration(node) && node.name.getText(tree) === name) callback = node.initializer.arguments[0].getText(tree);
@@ -279,20 +279,41 @@ test('stopping iOS ringback leaves the CallKit audio session active', () => {
   }
 });
 
-test('cold-start auth must finish before mounting the one-shot call media owner', () => {
+test('cold-start auth must finish before requesting the persistent engine', () => {
   const source = fs.readFileSync(path.resolve(__dirname, '../app/call/[id].tsx'), 'utf8');
-  const tree = ts.createSourceFile('call.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const declaration = tree.statements.find(n => ts.isFunctionDeclaration(n) && n.name?.text === 'CallScreen');
-  const script = ts.transpileModule(declaration.getText(tree).replace('export default ', '') + '\nglobalThis.render = CallScreen;', {
-    compilerOptions: { target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React },
-  }).outputText;
-  let loading = true;
-  const context = vm.createContext({ useAuth: () => ({ loading }), React: { createElement: (type) => ({ type }) },
-    SafeAreaView: 'safe', ActivityIndicator: 'loading', AuthenticatedCallScreen: 'media-owner', styles: { safe: {} } });
-  vm.runInContext(script, context);
-  assert.equal(context.render().type, 'safe');
-  loading = false;
-  assert.equal(context.render().type, 'media-owner');
+  assert.match(source, /if \(!loading && user\?\.id && typeof params\.id === 'string'\)/);
+  assert.match(source, /useCallEngineContext/);
+  assert.doesNotMatch(source, /RTCPeerConnection|cleanup\(\)/);
+  const provider = fs.readFileSync(path.resolve(__dirname, '../src/CallEngineProvider.tsx'), 'utf8');
+  assert.match(provider, /<EngineHost key=/);
+  assert.match(provider, /\{children\}/);
+});
+
+test('serial queue prevents concurrently mutating WebRTC and retries failed signal IDs', async () => {
+  const h = harness();
+  const queue = new (h.load('./callSignalQueue').CallSignalQueue)();
+  const order = [];
+  let release;
+  const first = queue.enqueue('offer', async () => {
+    order.push('offer-start');
+    await new Promise(resolve => { release = resolve; });
+    order.push('offer-end');
+  });
+  const second = queue.enqueue('ice', async () => { order.push('ice'); });
+  const duplicate = queue.enqueue('offer', async () => { order.push('duplicate'); });
+  await h.settle();
+  assert.deepEqual(order, ['offer-start']);
+  release();
+  await Promise.all([first, second, duplicate]);
+  assert.deepEqual(order, ['offer-start', 'offer-end', 'ice']);
+  await queue.enqueue('retry', async () => false);
+  await assert.rejects(queue.enqueue('retry', async () => { throw Error('temporary'); }));
+  await queue.enqueue('retry', async () => { order.push('retried'); });
+  await queue.enqueue('retry', async () => { order.push('duplicate'); });
+  assert.equal(order.at(-1), 'retried');
+  queue.close();
+  await queue.enqueue('after-close', async () => { order.push('after-close'); });
+  assert.equal(order.at(-1), 'retried');
 });
 
 test('native CallKit patch configures audio without manually activating it and is idempotent', () => {

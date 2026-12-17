@@ -191,16 +191,23 @@ class GhostelCallNotificationModule(
         putExtra(GhostelActiveCallService.EXTRA_CALL_ID, callId)
         putExtra(GhostelActiveCallService.EXTRA_PEER_NAME, peerName)
       }
+      GhostelActiveCallService.requestedCallId = callId
       ContextCompat.startForegroundService(reactContext, intent)
       promise.resolve(true)
     } catch (e: Exception) {
+      if (GhostelActiveCallService.requestedCallId == callId) GhostelActiveCallService.requestedCallId = null
       promise.reject("ghostel_active_call_start_failed", e)
     }
   }
 
   @ReactMethod
-  fun stopActiveCall(promise: Promise) {
+  fun stopActiveCall(callId: String, promise: Promise) {
     try {
+      if (GhostelActiveCallService.requestedCallId != callId) {
+        promise.resolve(false)
+        return
+      }
+      GhostelActiveCallService.requestedCallId = null
       reactContext.stopService(Intent(reactContext, GhostelActiveCallService::class.java))
       promise.resolve(true)
     } catch (e: Exception) {

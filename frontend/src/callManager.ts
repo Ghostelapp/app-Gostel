@@ -300,14 +300,16 @@ class GhostelCallManager {
 
   async declineCall(callId: string): Promise<void> {
     if (!callId) return;
-    await api.post(`/calls/${callId}/decline`).catch(() => api.post(`/calls/${callId}/end`));
+    const { data } = await api.post(`/calls/${callId}/decline`);
+    if (data?.ended === false) return;
     await cacheTerminatedCallId(callId, 'DECLINED').catch(() => {});
     await this.clearCallState('decline_call', callId);
   }
 
   async cancelOutgoingCall(callId: string): Promise<void> {
     if (!callId) return;
-    await api.post(`/calls/${callId}/cancel`).catch(() => api.post(`/calls/${callId}/end`));
+    const { data } = await api.post(`/calls/${callId}/cancel`);
+    if (data?.ended === false) return;
     await cacheTerminatedCallId(callId, 'CANCELLED').catch(() => {});
     await this.clearCallState('cancel_outgoing_call', callId);
   }

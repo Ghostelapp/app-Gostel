@@ -437,38 +437,49 @@ class TestWebSocket:
         assert conv.status_code == 200, conv.text
         conv_id = conv.json()["id"]
 
+        started = requests.post(f"{BASE_URL}/api/calls/start",
+                                json={"conversation_id": conv_id, "mode": "audio"},
+                                headers=auth_headers(admin_token))
+        assert started.status_code == 200, started.text
+        call_id = started.json()["id"]
+        accepted = requests.post(f"{BASE_URL}/api/calls/{call_id}/accept", headers=auth_headers(demo_token))
+        assert accepted.status_code == 200 and accepted.json()["accepted"], accepted.text
         url_a = f"{_ws_url()}/api/ws?ticket={_ws_ticket(admin_token)}"
         url_b = f"{_ws_url()}/api/ws?ticket={_ws_ticket(demo_token)}"
-        async with websockets.connect(url_a, open_timeout=10) as ws_a, \
-                   websockets.connect(url_b, open_timeout=10) as ws_b:
-            # consume hello
-            await asyncio.wait_for(ws_a.recv(), timeout=5)
-            await asyncio.wait_for(ws_b.recv(), timeout=5)
+        try:
+            async with websockets.connect(url_a, open_timeout=10) as ws_a, \
+                       websockets.connect(url_b, open_timeout=10) as ws_b:
+                # consume hello
+                await asyncio.wait_for(ws_a.recv(), timeout=5)
+                await asyncio.wait_for(ws_b.recv(), timeout=5)
 
-            offer = {
-                "type": "call:offer",
-                "to": demo["id"],
-                "conversation_id": conv_id,
-                "call_id": "TEST_CALL_ID",
-                "encrypted": True,
-                "e2ee_signal": {
-                    "version": 1,
-                    "algorithm": "nacl-box-v1",
-                    "sender_public_key": "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=",
-                    "nonce": "bm9uY2Vfbm9uY2Vfbm9uY2Vfbm9uY2U=",
-                    "ciphertext": "Y2lwaGVydGV4dF9jYWxsX29mZmVy",
-                },
-                "sdp": "TEST_SDP_SHOULD_NOT_FORWARD",
-            }
-            await ws_a.send(json.dumps(offer))
+                offer = {
+                    "type": "call:offer",
+                    "to": demo["id"],
+                    "conversation_id": conv_id,
+                    "call_id": call_id,
+                    "encrypted": True,
+                    "e2ee_signal": {
+                        "version": 1,
+                        "algorithm": "nacl-box-v1",
+                        "sender_public_key": "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=",
+                        "nonce": "bm9uY2Vfbm9uY2Vfbm9uY2Vfbm9uY2U=",
+                        "ciphertext": "Y2lwaGVydGV4dF9jYWxsX29mZmVy",
+                    },
+                    "sdp": "TEST_SDP_SHOULD_NOT_FORWARD",
+                }
+                await ws_a.send(json.dumps(offer))
 
-            raw = await asyncio.wait_for(ws_b.recv(), timeout=5)
-            data = json.loads(raw)
-            assert data["type"] == "call:offer"
-            assert data["from"] == admin["id"]
-            assert data["encrypted"] is True
-            assert data["e2ee_signal"]["ciphertext"] == "Y2lwaGVydGV4dF9jYWxsX29mZmVy"
-            assert "sdp" not in data
+                raw = await asyncio.wait_for(ws_b.recv(), timeout=5)
+                data = json.loads(raw)
+                assert data["type"] == "call:offer"
+                assert data["from"] == admin["id"]
+                assert data["encrypted"] is True
+                assert data["e2ee_signal"]["ciphertext"] == "Y2lwaGVydGV4dF9jYWxsX29mZmVy"
+                assert "sdp" not in data
+
+        finally:
+            requests.post(f"{BASE_URL}/api/calls/{call_id}/end", headers=auth_headers(admin_token))
 
     async def test_ws_message_broadcast_on_send(self, admin_token, demo_token):
         admin = requests.get(

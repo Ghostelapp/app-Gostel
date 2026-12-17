@@ -7,7 +7,7 @@ type NativeCallNotification = {
   getCapabilities?: () => Promise<AndroidCallCapabilities>;
   openSettings?: (kind: AndroidSettingsKind) => Promise<boolean>;
   startActiveCall?: (callId: string, peerName: string) => Promise<boolean>;
-  stopActiveCall?: () => Promise<boolean>;
+  stopActiveCall?: (callId: string) => Promise<boolean>;
   consumeResumeEvent?: () => Promise<Record<string, string | boolean | number> | null>;
 };
 
@@ -71,12 +71,13 @@ export async function openAndroidSettings(kind: AndroidSettingsKind): Promise<bo
 
 export async function startActiveCallService(callId: string, peerName: string): Promise<void> {
   const mod = getModule();
-  if (!mod?.startActiveCall) return;
-  await mod.startActiveCall(callId, peerName);
+  if (Platform.OS !== 'android') return;
+  if (!mod?.startActiveCall) throw new Error('Android call service unavailable');
+  if (!await mod.startActiveCall(callId, peerName)) throw new Error('Android call service rejected');
 }
 
-export async function stopActiveCallService(): Promise<void> {
+export async function stopActiveCallService(callId: string): Promise<void> {
   const mod = getModule();
   if (!mod?.stopActiveCall) return;
-  await mod.stopActiveCall();
+  await mod.stopActiveCall(callId);
 }

@@ -49,7 +49,6 @@ import {
   consumeAndroidResumeEvent,
   consumeInitialNativeIncomingCall,
   showFullScreenIncomingCallNotification,
-  startActiveCallService,
   stopActiveCallService,
 } from './androidCallNotification';
 
@@ -291,7 +290,7 @@ export default function IncomingCallProvider({ children }: { children: React.Rea
             phase: status,
             reason,
           });
-          startActiveCallService(call.id, call.caller_name).catch(() => {});
+          // The persistent media engine starts microphone FGS after obtaining audio.
         }
         const role = call.caller_id === user?.id ? 'caller' : 'callee';
         const href = {
@@ -316,7 +315,7 @@ export default function IncomingCallProvider({ children }: { children: React.Rea
             /* ignore */
           }
         }
-        if (Platform.OS === 'android') stopActiveCallService().catch(() => {});
+        if (Platform.OS === 'android' && cid) stopActiveCallService(cid).catch(() => {});
         stopVibration();
         import('./sounds').then((sounds) => sounds.stopRingtone()).catch(() => {});
         logCallEvent('LOCAL_CALL_STATE_CLEARED', {
@@ -347,7 +346,7 @@ export default function IncomingCallProvider({ children }: { children: React.Rea
           /* ignore */
         }
       }
-      if (Platform.OS === 'android') stopActiveCallService().catch(() => {});
+      if (Platform.OS === 'android' && cid) stopActiveCallService(cid).catch(() => {});
       stopVibration();
       import('./sounds').then((sounds) => sounds.stopRingtone()).catch(() => {});
       logCallEvent('LOCAL_CALL_STATE_CLEARED', {
@@ -361,7 +360,7 @@ export default function IncomingCallProvider({ children }: { children: React.Rea
   );
 
   const onMessage = useCallback(
-    (msg: any) => {
+    async (msg: any) => {
       if (msg?.type === 'call:incoming' && msg.data && msg.data.caller_id !== user?.id) {
         callManager.handleIncomingCallInvite(msg.data, 'ws_call_invite').catch(() => {
           showIncoming(msg.data);
@@ -371,7 +370,7 @@ export default function IncomingCallProvider({ children }: { children: React.Rea
         const acceptedBy = msg.from ?? msg.data?.accepted_by;
         // Stop duplicate ringing on another device using the callee account.
         if (cid && acceptedBy === user?.id) {
-          const locallyAccepted = locallyAcceptedCallIdsRef.current.has(cid);
+          const locallyAccepted = locallyAcceptedCallIdsRef.current.has(cid) || await wasCallLocallyAccepted(cid).catch(() => false);
           dismissedCallIdsRef.current.add(cid);
           if (incomingCallIdRef.current === cid) incomingCallIdRef.current = null;
           setIncoming((cur) => (cur?.id === cid ? null : cur));
@@ -742,20 +741,7 @@ export default function IncomingCallProvider({ children }: { children: React.Rea
     } catch {
       /* ignore */
     }
-    // 1) Immediately notify the caller over the existing WebSocket so their
-    //    /call/[id] screen reacts in real time (no HTTP roundtrip latency).
-    try {
-      wsSend({
-        type: 'call:reject',
-        to: call.caller_id,
-        call_id: call.id,
-        conversation_id: call.conversation_id,
-      });
-    } catch {
-      /* ignore — fall through to HTTP */
-    }
-    // 2) Server records the rejection + also broadcasts call:ended as a backup
-    //    so any other devices (e.g. the caller using a second phone) clean up.
+    // Backend commits the decline before broadcasting it.
     try {
       await callManager.declineCall(call.id);
     } catch {

@@ -624,11 +624,8 @@ export async function encryptCallSignalForUser(
   peerPublicKey: string,
   currentUserId: string,
 ): Promise<E2EECallSignalPayload> {
-  const identity = await ensureE2EEIdentity(currentUserId);
-  await api.post('/e2ee/keys', {
-    public_key: identity.publicKey,
-    algorithm: identity.algorithm,
-  });
+  const identity = await getStoredIdentity(currentUserId);
+  if (!identity) throw new Error('Call identity unavailable');
   const nonce = await Crypto.getRandomBytesAsync(nacl.box.nonceLength);
   const ciphertext = nacl.box(
     utf8ToBytes(JSON.stringify(signal)),

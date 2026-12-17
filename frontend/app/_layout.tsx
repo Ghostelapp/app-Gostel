@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from '../src/auth';
+import { CallEngineProvider } from '../src/CallEngineProvider';
 import IncomingCallProvider from '../src/IncomingCallProvider';
 import { setNotificationHandler, subscribeToNotificationTaps } from '../src/push';
 import { LanguageProvider } from '../src/i18n/LanguageProvider';
@@ -52,6 +53,7 @@ export default function RootLayout() {
                   <MLSRuntimeHost />
                   {process.env.EXPO_PUBLIC_APP_VARIANT === 'staging' && process.env.EXPO_PUBLIC_MLS_SELF_TEST === '1' ? <StagingMLSCheck hidden /> : null}
                   <BadgeProvider>
+                    <CallEngineProvider>
                     <IncomingCallProvider>
                       {Platform.OS !== 'web' ? (
                         <StatusBar style="light" backgroundColor="#0f1419" />
@@ -65,6 +67,7 @@ export default function RootLayout() {
                         }}
                       />
                     </IncomingCallProvider>
+                    </CallEngineProvider>
                   </BadgeProvider>
                 </AuthProvider>
               </PinLockProvider>

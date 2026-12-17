@@ -1,7 +1,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { api, BASE_URL } from './api';
 
-type Listener = (msg: any) => void;
+type Listener = (msg: any) => void | Promise<void>;
 
 export function useWebSocket(onMessage: Listener, enabled: boolean = true) {
   const wsRef = useRef<WebSocket | null>(null);
@@ -42,12 +42,14 @@ export function useWebSocket(onMessage: Listener, enabled: boolean = true) {
       if (cancelled) return;
       try {
         const { data } = await api.post('/ws-ticket');
-        if (!data?.ticket || cancelled) return;
+        if (cancelled) return;
+        if (!data?.ticket) throw new Error("Missing WebSocket ticket");
         const base = BASE_URL.replace(/^http/, 'ws');
         const url = `${base}/api/ws?ticket=${encodeURIComponent(data.ticket)}`;
         const ws = new WebSocket(url);
         wsRef.current = ws;
         ws.onopen = () => {
+          if (cancelled || wsRef.current !== ws) return;
           const queued = queueRef.current;
           queueRef.current = [];
           for (let index = 0; index < queued.length; index += 1) {
@@ -70,7 +72,7 @@ export function useWebSocket(onMessage: Listener, enabled: boolean = true) {
         ws.onmessage = (e) => {
           try {
             const data = JSON.parse(e.data);
-            listenerRef.current(data);
+            Promise.resolve(listenerRef.current(data)).catch(() => {});
           } catch {
             /* ignore */
           }
@@ -80,6 +82,7 @@ export function useWebSocket(onMessage: Listener, enabled: boolean = true) {
             clearInterval(pingTimer);
             pingTimer = null;
           }
+          if (wsRef.current !== ws) return;
           wsRef.current = null;
           if (!cancelled) {
             reconnectTimer = setTimeout(connect, 3000);
