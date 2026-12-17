@@ -4,6 +4,7 @@ on:
     paths:
       - 'frontend/android/app/src/main/java/app/ghostel/**'
       - 'frontend/src/callControlAction.ts'
+      - 'frontend/src/callState.ts'
       - 'frontend/src/callPeerNegotiator.ts'
       - 'frontend/src/callSignalQueue.ts'
       - 'frontend/src/androidCallNotification.ts'
@@ -33,7 +34,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --experimental-strip-types --test frontend/tests/native-call-stage3*.test.mjs
+      - run: node --experimental-strip-types --test frontend/tests/native-call-stage*.test.mjs
   lease:
     runs-on: ubuntu-latest
     timeout-minutes: 10
