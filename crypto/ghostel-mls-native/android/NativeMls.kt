@@ -7,6 +7,8 @@ internal object NativeMls {
     private external fun abiVersion(): Int
     private external fun invokeBytes(input: ByteArray): ByteArray?
 
+    fun version(): Int = abiVersion()
+
     fun invoke(request: String): String {
         check(abiVersion() == 1) { "Incompatible MLS native ABI" }
         val input = request.toByteArray(Charsets.UTF_8)
