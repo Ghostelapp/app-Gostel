@@ -25,17 +25,22 @@ def handlers():
     tree = ast.parse((Path(__file__).parents[1] / "server.py").read_text())
     names = {
         "accept_call", "_finish_call", "_send_call_control_push", "start_call",
-        "update_call_client_state", "public_call_status",
+        "update_call_client_state", "public_call_status", "timeout_call",
+        "user_can_signal_target", "normalize_call_signal_envelope", "has_turn_relay",
+        "_persist_call_signal_payload", "redact_call_device_ids",
     }
     nodes = []
     for node in tree.body:
         if isinstance(node, (ast.AsyncFunctionDef, ast.FunctionDef)) and node.name in names:
             node.decorator_list = []
-            node.args.defaults = []
+            if node.name not in {"user_can_signal_target", "normalize_call_signal_envelope", "has_turn_relay", "_persist_call_signal_payload"}:
+                node.args.defaults = []
             nodes.append(node)
     calls = SimpleNamespace(find_one=AsyncMock(), update_one=AsyncMock(), delete_one=AsyncMock(), insert_one=AsyncMock())
     db = SimpleNamespace(calls=calls, conversations=SimpleNamespace(find_one=AsyncMock()),
-                         call_signals=SimpleNamespace(update_one=AsyncMock(), insert_many=AsyncMock()))
+                         users=SimpleNamespace(find_one=AsyncMock(return_value={"id": "caller"})),
+                         call_signals=SimpleNamespace(update_one=AsyncMock(), insert_many=AsyncMock(),
+                                                      delete_many=AsyncMock(), find_one=AsyncMock()))
     env = dict(Optional=Optional, db=db, HTTPException=HTTPException, DuplicateKeyError=DuplicateKeyError,
                CallStartIn=object, CallStateUpdateIn=object, enforce_rate_limit=AsyncMock(),
                ensure_direct_conversation_not_blocked=AsyncMock(),
@@ -47,6 +52,10 @@ def handlers():
                now_utc=lambda: datetime.now(timezone.utc), datetime=datetime, uuid=uuid,
                timedelta=timedelta, CALL_RING_TIMEOUT_SECONDS=45,
                logger=logging.getLogger("test.calls"), broadcast_to_members=AsyncMock(),
+               CALL_ACTIVE_STATUSES={"ringing", "answered", "active", "connecting", "reconnecting"},
+               CALL_SIGNAL_EVENT_NAMES={"call:offer": "call.offer"},
+               conversation_e2ee_ready=AsyncMock(return_value=True), ensure_not_blocked_between=AsyncMock(),
+               ws_manager=SimpleNamespace(send_to=AsyncMock()),
                _send_call_control_push=AsyncMock(), asyncio=asyncio,
                CALL_TERMINAL_STATUSES={"ended", "declined", "cancelled", "timeout", "missed", "failed"})
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "server.py", "exec"), env)
@@ -75,6 +84,70 @@ class CallTransitions(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(env["public_call_status"](call_data, "caller")["status"], "active")
         self.assertEqual(env["public_call_status"](call_data, "callee")["status"], "reconnecting")
         self.assertEqual(env["public_call_status"](call_data, "other")["status"], "answered")
+
+    async def test_terminal_status_is_not_overridden_by_previous_media_state(self):
+        env = handlers()
+        data = call(status="ended", ended_at="now", lastKnownClientState={"caller": {"status": "active"}})
+        self.assertEqual(env["public_call_status"](data, "caller")["status"], "ended")
+
+    async def test_timeout_losing_accept_race_must_not_broadcast_end(self):
+        env = handlers()
+        env["db"].calls.find_one.return_value = call(expires_at="2000-01-01T00:00:00+00:00")
+        env["db"].calls.update_one.return_value = SimpleNamespace(matched_count=0)
+        result = await env["timeout_call"]("call", {"id": "caller"})
+        self.assertFalse(result["timed_out"])
+        env["broadcast_to_members"].assert_not_awaited()
+
+    async def test_nonexistent_call_cannot_use_conversation_membership(self):
+        env = handlers()
+        env["db"].calls.find_one.return_value = None
+        self.assertFalse(await env["user_can_signal_target"]("caller", "callee", {
+            "call_id": "missing", "conversation_id": "chat", "type": "call:offer"
+        }))
+        env["db"].conversations.find_one.assert_not_awaited()
+
+    async def test_signals_require_correct_role_device_and_acceptance(self):
+        env = handlers()
+        row = call(e2ee_required=True, callerDeviceId="device-a", calleeDeviceId="device-b",
+                   answered_at="now", status="answered", conversation_id="chat")
+        env["db"].calls.find_one.return_value = row
+        signal = {"call_id": "call", "type": "call:offer", "conversation_id": "chat"}
+        self.assertTrue(await env["user_can_signal_target"]("caller", "callee", signal, "device-a"))
+        self.assertFalse(await env["user_can_signal_target"]("caller", "callee", signal, "other"))
+        self.assertFalse(await env["user_can_signal_target"]("callee", "caller", signal, "device-b"))
+        self.assertFalse(await env["user_can_signal_target"]("caller", "callee", {**signal, "conversation_id": "other"}, "device-a"))
+        row["answered_at"] = None
+        self.assertFalse(await env["user_can_signal_target"]("caller", "callee", signal, "device-a"))
+        row["answered_at"], row["ended_at"] = "now", "later"
+        self.assertFalse(await env["user_can_signal_target"]("caller", "callee", signal, "device-a"))
+
+    async def test_signal_envelope_cannot_spoof_terminal_event_or_plaintext(self):
+        env = handlers()
+        signal = env["normalize_call_signal_envelope"]({
+            "type": "call:offer", "event": "call.ended", "sdp": "plaintext",
+            "from": "other", "data": {"sdp": "nested"}, "createdAt": "2099",
+            "encrypted": True, "e2ee_signal": {"algorithm": "nacl-box-v1", "ciphertext": "cipher"}
+        }, call_id="call", sender_id="caller", receiver_id="callee")
+        self.assertEqual(signal["event"], "call.offer")
+        self.assertEqual(signal["from"], "caller")
+        self.assertNotIn("sdp", signal)
+        self.assertNotIn("data", signal)
+        self.assertNotEqual(signal["createdAt"], "2099")
+
+    async def test_persist_control_cannot_broadcast_late_reject(self):
+        env = handlers()
+        env["db"].calls.find_one.return_value = call(e2ee_required=True, answered_at="now", status="answered")
+        result = await env["_persist_call_signal_payload"]("call", {
+            "type": "call:reject", "to": "caller"
+        }, {"id": "callee"})
+        self.assertFalse(result["ended"])
+        env["ws_manager"].send_to.assert_not_awaited()
+        env["db"].call_signals.update_one.assert_not_awaited()
+
+    async def test_turn_availability_reflects_actual_urls(self):
+        env = handlers()
+        self.assertFalse(env["has_turn_relay"]([{"urls": ["stun:example"]}]))
+        self.assertTrue(env["has_turn_relay"]([{"urls": ["stun:example", "turns:example"]}]))
 
     async def test_group_conversation_cannot_start_voice_call(self):
         env = handlers()

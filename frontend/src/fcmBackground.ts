@@ -171,7 +171,7 @@ async function _handleCallControlPayload(data: Record<string, string>): Promise<
     const { cancelFullScreenIncomingCallNotification, stopActiveCallService } = require('./androidCallNotification');
     await cancelFullScreenIncomingCallNotification(callId);
     if (action !== 'accepted') {
-      await stopActiveCallService();
+      await stopActiveCallService(callId);
     }
   } catch {
     /* native Android cleanup is best-effort */

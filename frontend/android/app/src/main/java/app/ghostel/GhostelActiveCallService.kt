@@ -18,6 +18,10 @@ class GhostelActiveCallService : Service() {
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    if (intent?.getStringExtra(EXTRA_CALL_ID) != requestedCallId || requestedCallId == null) {
+      stopSelf(startId)
+      return START_NOT_STICKY
+    }
     val peerName = intent?.getStringExtra(EXTRA_PEER_NAME).orEmpty().ifBlank { "ghostel.app" }
     val openAppIntent = Intent(this, MainActivity::class.java).apply {
       this.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -50,15 +54,18 @@ class GhostelActiveCallService : Service() {
         startForeground(
           NOTIFICATION_ID,
           notification,
-          ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+          ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         )
       } else {
         startForeground(NOTIFICATION_ID, notification)
       }
     } catch (e: SecurityException) {
-      startForeground(NOTIFICATION_ID, notification)
+      android.util.Log.e("GhostelCallService", "Microphone foreground service denied", e)
+      stopSelf(startId)
+      return START_NOT_STICKY
     }
-    return START_STICKY
+    // A restarted service cannot restore the lost WebRTC session by itself.
+    return START_NOT_STICKY
   }
 
   override fun onBind(intent: Intent?): IBinder? = null
@@ -80,6 +87,7 @@ class GhostelActiveCallService : Service() {
   }
 
   companion object {
+    @Volatile var requestedCallId: String? = null
     const val EXTRA_CALL_ID = "call_id"
     const val EXTRA_PEER_NAME = "peer_name"
     private const val CHANNEL_ID = "ghostel_active_calls_v1"

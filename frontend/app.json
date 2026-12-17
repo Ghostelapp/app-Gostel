@@ -41,7 +41,6 @@
       "permissions": [
         "RECORD_AUDIO",
         "FOREGROUND_SERVICE",
-        "FOREGROUND_SERVICE_PHONE_CALL",
         "FOREGROUND_SERVICE_MICROPHONE",
         "CAMERA",
         "POST_NOTIFICATIONS",

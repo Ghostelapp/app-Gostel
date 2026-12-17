@@ -640,49 +640,40 @@ async def conversation_e2ee_ready(conv_id: str, user_id: str, target_id: str) ->
         return False
 
 
-async def user_can_signal_target(user_id: str, target_id: str, data: dict) -> bool:
-    if not target_id or target_id == user_id:
-        return False
-
+async def user_can_signal_target(user_id: str, target_id: str, data: dict, session_id: Optional[str] = None) -> bool:
+    # A conversation membership alone never authorizes a signal for an arbitrary call.
     call_id = data.get("call_id")
-    if call_id:
-        call = await db.calls.find_one(
-            {"id": call_id, "member_ids": {"$all": [user_id, target_id]}},
-            {"_id": 0, "id": 1, "conversation_id": 1, "e2ee_required": 1},
-        )
-        if call:
-            if not call.get("e2ee_required"):
-                return False
-            if call.get("conversation_id") and not await conversation_e2ee_ready(call["conversation_id"], user_id, target_id):
-                return False
-            user = await db.users.find_one({"id": user_id}, {"_id": 0})
-            if not user:
-                return False
-            try:
-                await ensure_not_blocked_between(user, target_id, action="call")
-            except HTTPException:
-                return False
-            return True
-
-    conv_id = data.get("conversation_id")
-    if conv_id:
-        conv = await db.conversations.find_one(
-            {"id": conv_id, "member_ids": {"$all": [user_id, target_id]}},
-            {"_id": 0, "id": 1, "type": 1, "member_ids": 1},
-        )
-        if conv:
-            if not await conversation_e2ee_ready(conv_id, user_id, target_id):
-                return False
-            user = await db.users.find_one({"id": user_id}, {"_id": 0})
-            if not user:
-                return False
-            try:
-                await ensure_not_blocked_between(user, target_id, action="call")
-            except HTTPException:
-                return False
-            return True
-
-    return False
+    if not call_id or not target_id or target_id == user_id:
+        return False
+    call = await db.calls.find_one(
+        {"id": call_id, "member_ids": {"$all": [user_id, target_id]}}, {"_id": 0}
+    )
+    if not call or not call.get("e2ee_required"):
+        return False
+    if data.get("conversation_id") and data["conversation_id"] != call.get("conversation_id"):
+        return False
+    kind = data.get("type")
+    is_caller = call.get("caller_id") == user_id
+    owner = call.get("callerDeviceId" if is_caller else "calleeDeviceId")
+    if owner and session_id != owner:
+        return False
+    if kind in {"call:offer", "call:answer", "call:ice", "call:ready", "call:ringing"}:
+        if call.get("ended_at") or str(call.get("status", "")).lower() in CALL_TERMINAL_STATUSES:
+            return False
+        if kind in {"call:offer", "call:answer", "call:ice", "call:ready"} and not call.get("answered_at"):
+            return False
+        if (kind == "call:offer" and not is_caller) or (kind in {"call:answer", "call:ready"} and is_caller):
+            return False
+    if call.get("conversation_id") and not await conversation_e2ee_ready(call["conversation_id"], user_id, target_id):
+        return False
+    user = await db.users.find_one({"id": user_id}, {"_id": 0})
+    if not user:
+        return False
+    try:
+        await ensure_not_blocked_between(user, target_id, action="call")
+    except HTTPException:
+        return False
+    return True
 
 
 async def get_current_user(request: Request) -> dict:
@@ -4311,7 +4302,7 @@ def normalize_call_signal_envelope(
     receiver_id: str,
 ) -> dict:
     signal_type = str(signal.get("type") or "")
-    created_at = str(signal.get("createdAt") or signal.get("created_at") or now_utc().isoformat())
+    created_at = now_utc().isoformat()
     platform = str(signal.get("platform") or "unknown")[:40]
     e2ee_signal = signal.get("e2ee_signal")
     encrypted_payload = isinstance(e2ee_signal, dict)
@@ -4321,9 +4312,14 @@ def normalize_call_signal_envelope(
         "hasPayload": encrypted_payload,
     }
     normalized = {
-        **signal,
         "type": signal_type,
-        "event": signal.get("event") or CALL_SIGNAL_EVENT_NAMES.get(signal_type, signal_type.replace(":", ".")),
+        "event": CALL_SIGNAL_EVENT_NAMES.get(signal_type, signal_type.replace(":", ".")),
+        "to": receiver_id,
+        "from": sender_id,
+        "conversation_id": signal.get("conversation_id"),
+        "signal_id": str(signal.get("signal_id") or uuid.uuid4())[:160],
+        "encrypted": payload_meta["encrypted"],
+        "e2ee_signal": {key: e2ee_signal.get(key) for key in ("version", "algorithm", "sender_public_key", "nonce", "ciphertext")} if encrypted_payload else None,
         "call_id": call_id,
         "callId": call_id,
         "senderId": sender_id,
@@ -4424,6 +4420,16 @@ _GOOGLE_STUN_SERVERS = [
 ]
 
 
+def has_turn_relay(servers: list) -> bool:
+    for server in servers:
+        urls = server.get("urls", [])
+        if isinstance(urls, str):
+            urls = [urls]
+        if any(str(url).lower().startswith(("turn:", "turns:")) for url in urls):
+            return True
+    return False
+
+
 @api.get("/calls/ice-servers")
 async def get_ice_servers(user: dict = Depends(get_current_user)):
     """Return ICE servers for WebRTC with relay diagnostics."""
@@ -4432,7 +4438,7 @@ async def get_ice_servers(user: dict = Depends(get_current_user)):
         return {
             "iceServers": _ice_cache["servers"],
             "source": _ice_cache["source"],
-            "relayAvailable": True,
+            "relayAvailable": has_turn_relay(_ice_cache["servers"]),
         }
 
     configured = _configured_turn_servers()
@@ -4450,7 +4456,11 @@ async def get_ice_servers(user: dict = Depends(get_current_user)):
     _ice_cache["servers"] = servers
     _ice_cache["source"] = source
     _ice_cache["expires_at"] = now + 50 * 60  # 50 minutes
-    return {"iceServers": servers, "source": source, "relayAvailable": True}
+    return {"iceServers": servers, "source": source, "relayAvailable": has_turn_relay(servers)}
+
+
+def redact_call_device_ids(call: dict) -> dict:
+    return {key: value for key, value in call.items() if key not in {"callerDeviceId", "calleeDeviceId", "_active_conversation_id"}}
 
 
 @api.post("/calls/start")
@@ -4492,15 +4502,17 @@ async def start_call(payload: CallStartIn, user: dict = Depends(get_current_user
         except ValueError:
             requested_call_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"ghostel:{user['id']}:{requested_call_id}"))
         existing = await db.calls.find_one(
-            {"id": requested_call_id, "member_ids": user["id"]},
+            {"id": requested_call_id, "caller_id": user["id"], "conversation_id": conv["id"]},
             {"_id": 0},
         )
         if existing:
+            if existing.get("callerDeviceId") and existing["callerDeviceId"] != user.get("_auth_sid"):
+                raise HTTPException(status_code=409, detail="Call belongs to another device")
             logger.info(
                 f"DUPLICATE_CALL_IGNORED call={requested_call_id[:8]} reason=idempotency_key"
             )
             existing.pop("_active_conversation_id", None)
-            return existing
+            return redact_call_device_ids(existing)
 
     await expire_stale_ringing_calls_for_user(user["id"])
     existing_active = await db.calls.find_one(
@@ -4518,11 +4530,13 @@ async def start_call(payload: CallStartIn, user: dict = Depends(get_current_user
         sort=[("started_at", -1)],
     )
     if existing_active:
+        if existing_active.get("callerDeviceId") and existing_active["callerDeviceId"] != user.get("_auth_sid"):
+            raise HTTPException(status_code=409, detail="Call belongs to another device")
         logger.info(
             f"DUPLICATE_CALL_IGNORED call={str(existing_active.get('id', ''))[:8]} reason=active_call_exists"
         )
         existing_active.pop("_active_conversation_id", None)
-        return existing_active
+        return redact_call_device_ids(existing_active)
 
     call_id = requested_call_id or str(uuid.uuid4())
     call = {
@@ -4575,9 +4589,11 @@ async def start_call(payload: CallStartIn, user: dict = Depends(get_current_user
         await db.calls.insert_one(call)
     except DuplicateKeyError:
         existing = await db.calls.find_one({"id": call_id}, {"_id": 0})
-        if existing and existing.get("caller_id") == user["id"]:
+        if (existing and existing.get("caller_id") == user["id"]
+                and existing.get("conversation_id") == conv["id"]
+                and (not existing.get("callerDeviceId") or existing["callerDeviceId"] == user.get("_auth_sid"))):
             existing.pop("_active_conversation_id", None)
-            return existing
+            return redact_call_device_ids(existing)
         raise HTTPException(status_code=409, detail="A call is already active in this conversation")
     call.pop("_id", None)
     call.pop("_active_conversation_id", None)
@@ -4585,7 +4601,7 @@ async def start_call(payload: CallStartIn, user: dict = Depends(get_current_user
     # notify other members
     await broadcast_to_members(
         conv["member_ids"],
-        {"type": "call:incoming", "data": call},
+        {"type": "call:incoming", "data": redact_call_device_ids(call)},
         exclude=user["id"],
     )
     push_sent_at = now_utc().isoformat()
@@ -4605,7 +4621,7 @@ async def start_call(payload: CallStartIn, user: dict = Depends(get_current_user
          "caller_avatar": user.get("avatar", ""),
          "mode": payload.mode}
     ))
-    return call
+    return redact_call_device_ids(call)
 
 
 def public_call_status(call: dict, user_id: str) -> dict:
@@ -4624,7 +4640,8 @@ def public_call_status(call: dict, user_id: str) -> dict:
     client_status = str(client_state.get("status") or "").lower()
     status = (
         client_status
-        if client_status in {"connecting", "active", "reconnecting"}
+        if not call.get("ended_at") and str(call.get("status") or "").lower() not in CALL_TERMINAL_STATUSES
+        and client_status in {"connecting", "active", "reconnecting"}
         else call.get("status") or "ringing"
     )
     return {
@@ -4678,8 +4695,8 @@ async def expire_stale_ringing_calls_for_user(user_id: str) -> None:
     ).to_list(20)
     for call in stale:
         ended_iso = now_utc().isoformat()
-        await db.calls.update_one(
-            {"id": call.get("id"), "ended_at": None},
+        result = await db.calls.update_one(
+            {"id": call.get("id"), "ended_at": None, "answered_at": None, "status": "ringing"},
             {
                 "$set": {
                     "status": "missed",
@@ -4692,6 +4709,8 @@ async def expire_stale_ringing_calls_for_user(user_id: str) -> None:
                 "$unset": {"_active_conversation_id": ""},
             },
         )
+        if not result.matched_count:
+            continue
         event = {
             "type": "call:ended",
             "event": "call.timeout",
@@ -4724,6 +4743,9 @@ async def get_active_call(user: dict = Depends(get_current_user)):
         logger.info(
             f"BACKEND_CALL_ACTIVE_QUERY_RESULT user={str(user.get('id', ''))[:8]} active=false"
         )
+        return None
+    owner = call.get("callerDeviceId" if user["id"] == call.get("caller_id") else "calleeDeviceId")
+    if owner and owner != user.get("_auth_sid"):
         return None
     logger.info(
         "BACKEND_CALL_ACTIVE_QUERY_RESULT "
@@ -4811,7 +4833,8 @@ async def accept_call(call_id: str, user: dict = Depends(get_current_user)):
     answered_at = now_utc().isoformat()
     if not call.get("answered_at"):
         result = await db.calls.update_one(
-            {"id": call_id, "answered_at": None, "ended_at": None},
+            {"id": call_id, "answered_at": None, "ended_at": None,
+             "$or": [{"expires_at": {"$gt": answered_at}}, {"expires_at": None}]},
             {
                 "$set": {
                     "status": "answered",
@@ -4973,8 +4996,17 @@ async def _persist_call_signal_payload(
     if signal_type in {"call:offer", "call:answer", "call:ice"}:
         if not signal.get("encrypted") or not isinstance(signal.get("e2ee_signal"), dict):
             raise HTTPException(status_code=400, detail="Call signal must be encrypted")
-    if not await user_can_signal_target(user["id"], target, signal):
+    if not await user_can_signal_target(user["id"], target, signal, user.get("_auth_sid")):
         raise HTTPException(status_code=403, detail="Unauthorized call signal")
+
+    # Control events must be committed by the state machine before broadcast.
+    # In particular a late decline must never terminate an already accepted call.
+    if signal_type == "call:accept":
+        return await accept_call(call_id, user)
+    if signal_type in {"call:reject", "call:end", "call:cancel"}:
+        return await _finish_call(call_id, user, {
+            "call:reject": "decline", "call:end": "end", "call:cancel": "cancel",
+        }[signal_type])
 
     signal_id = str(signal.get("signal_id") or uuid.uuid4())
     forwarded = {
@@ -4985,17 +5017,20 @@ async def _persist_call_signal_payload(
     await db.call_signals.delete_many(
         {"created_at": {"$lt": (now_utc() - timedelta(minutes=10)).isoformat()}}
     )
-    await db.call_signals.update_one(
-        {"signal_id": signal_id},
-        {
-            "$setOnInsert": {
-                **forwarded,
-                "to": target,
-                "created_at": forwarded.get("created_at") or now_utc().isoformat(),
-            }
-        },
-        upsert=True,
-    )
+    try:
+        await db.call_signals.update_one(
+            {"call_id": call_id, "from": user["id"], "to": target, "signal_id": signal_id},
+            {
+                "$setOnInsert": {
+                    **forwarded,
+                    "to": target,
+                    "created_at": forwarded.get("created_at") or now_utc().isoformat(),
+                }
+            },
+            upsert=True,
+        )
+    except DuplicateKeyError:
+        pass  # Concurrent retry already inserted the same scoped signal.
     logger.info(
         "BACKEND_CALL_SIGNAL_STORED "
         f"call={call_id[:8]} "
@@ -5004,7 +5039,11 @@ async def _persist_call_signal_payload(
         f"to={target[:8]} "
         f"encrypted={bool(forwarded.get('encrypted'))}"
     )
-    await ws_manager.send_to(target, forwarded)
+    stored = await db.call_signals.find_one(
+        {"call_id": call_id, "from": user["id"], "to": target, "signal_id": signal_id}, {"_id": 0}
+    )
+    if stored:
+        await ws_manager.send_to(target, stored)
     return {"stored": True, "signal_id": signal_id}
 
 
@@ -5047,11 +5086,14 @@ async def persist_call_ice_candidate(
 @api.get("/calls/{call_id}/signals")
 async def list_call_signals(call_id: str, user: dict = Depends(get_current_user)):
     """Return recent signaling addressed to this participant."""
-    call = await db.calls.find_one({"id": call_id}, {"_id": 0, "member_ids": 1})
+    call = await db.calls.find_one({"id": call_id}, {"_id": 0, "member_ids": 1, "caller_id": 1, "callerDeviceId": 1, "calleeDeviceId": 1})
     if not call:
         raise HTTPException(status_code=404, detail="Call not found")
     if user["id"] not in call.get("member_ids", []):
         raise HTTPException(status_code=403, detail="Not a participant")
+    owner = call.get("callerDeviceId" if user["id"] == call.get("caller_id") else "calleeDeviceId")
+    if owner and owner != user.get("_auth_sid"):
+        raise HTTPException(status_code=403, detail="Call belongs to another device")
     return await (
         db.call_signals.find(
             {"call_id": call_id, "to": user["id"]},
@@ -5072,14 +5114,23 @@ async def _finish_call(call_id: str, user: dict, action: str):
         return {"ended": True, "ephemeral": True}
     if user["id"] not in call.get("member_ids", []):
         raise HTTPException(status_code=403, detail="Not a participant")
+    owner = call.get("callerDeviceId" if user["id"] == call.get("caller_id") else "calleeDeviceId")
+    if owner and owner != user.get("_auth_sid"):
+        raise HTTPException(status_code=403, detail="Call belongs to another device")
     current_status = str(call.get("status") or "").lower()
     logger.info(
         f"BACKEND_CALL_STATUS_BEFORE_ACTION action={action} call={call_id[:8]} status={current_status}"
     )
     if call.get("ended_at") or current_status in CALL_TERMINAL_STATUSES:
         return {"ended": True, "status": call.get("status", "ended"), "idempotent": True}
+    if action == "cancel" and user["id"] != call.get("caller_id"):
+        raise HTTPException(status_code=403, detail="Only caller can cancel call")
+    if action == "decline" and user["id"] == call.get("caller_id"):
+        raise HTTPException(status_code=403, detail="Caller cannot decline own call")
     ended_iso = now_utc().isoformat()
     answered = call.get("answered_at")
+    if action == "cancel" and answered:
+        return {"ended": False, "status": call.get("status"), "ignored": True, "reason": "already_accepted"}
     if action == "decline" and answered:
         logger.info(
             "BACKEND_CALL_DECLINE_IGNORED_AFTER_ACCEPT "
@@ -5176,7 +5227,7 @@ async def end_call(call_id: str, user: dict = Depends(get_current_user)):
 # ----------------- Call history -----------------
 async def enrich_call_for_user(call: dict, user_id: str) -> dict:
     """Attach lightweight participant data used by the call UI."""
-    call.pop("_active_conversation_id", None)
+    call = redact_call_device_ids(call)
     call["direction"] = "outgoing" if call.get("caller_id") == user_id else "incoming"
     member_ids = [m for m in call.get("member_ids", []) if m]
     if not member_ids:
@@ -5238,6 +5289,9 @@ async def get_call_status(call_id: str, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Call not found")
     if user["id"] not in call.get("member_ids", []):
         raise HTTPException(status_code=403, detail="Not a participant")
+    owner = call.get("callerDeviceId" if user["id"] == call.get("caller_id") else "calleeDeviceId")
+    if owner and owner != user.get("_auth_sid"):
+        raise HTTPException(status_code=403, detail="Call belongs to another device")
     call = await enrich_call_for_user(call, user["id"])
     return public_call_status(call, user["id"])
 
@@ -5268,7 +5322,9 @@ async def timeout_call(call_id: str, user: dict = Depends(get_current_user)):
     ):
         return {"timed_out": False, "status": call.get("status"), "idempotent": True}
     ended_iso = now_utc().isoformat()
-    await db.calls.update_one(
+    if call.get("expires_at") and call["expires_at"] > ended_iso:
+        return {"timed_out": False, "status": call.get("status"), "reason": "not_expired"}
+    result = await db.calls.update_one(
         {"id": call_id, "answered_at": None, "ended_at": None},
         {
             "$set": {
@@ -5282,6 +5338,8 @@ async def timeout_call(call_id: str, user: dict = Depends(get_current_user)):
             "$unset": {"_active_conversation_id": ""},
         },
     )
+    if not result.matched_count:
+        return {"timed_out": False, "idempotent": True}
     event = {
         "type": "call:ended",
         "event": "call.timeout",
@@ -5308,6 +5366,9 @@ async def update_call_client_state(
         return {"updated": False, "ephemeral": True}
     if user["id"] not in call.get("member_ids", []):
         raise HTTPException(status_code=403, detail="Not a participant")
+    owner = call.get("callerDeviceId" if user["id"] == call.get("caller_id") else "calleeDeviceId")
+    if owner and owner != user.get("_auth_sid"):
+        raise HTTPException(status_code=403, detail="Call belongs to another device")
     if call.get("ended_at") or str(call.get("status") or "").lower() in CALL_TERMINAL_STATUSES:
         return {"updated": False, "status": call.get("status"), "idempotent": True}
     if payload.status and not call.get("answered_at"):
@@ -5333,7 +5394,9 @@ async def update_call_client_state(
         "lastUpdatedAt": now_iso,
         f"lastKnownClientState.{user['id']}": client_state,
     }
-    await db.calls.update_one({"id": call_id}, {"$set": update_doc})
+    result = await db.calls.update_one({"id": call_id, "ended_at": None}, {"$set": update_doc})
+    if not result.matched_count:
+        return {"updated": False, "idempotent": True}
 
     event = {
         "type": "call:state_sync",
@@ -5696,32 +5759,19 @@ async def websocket_endpoint(
                 "call:cancel",   # caller cancelled before answer
             }:
                 target = data.get("to")
-                if mtype in {"call:offer", "call:answer", "call:ice"}:
-                    signal = data.get("e2ee_signal")
-                    if not data.get("encrypted") or not isinstance(signal, dict):
-                        await websocket.send_text(
-                            json.dumps({"type": "error", "data": "call signal must be end-to-end encrypted"})
-                        )
-                        continue
-                    # Do not forward accidental plaintext SDP/ICE material.
-                    data = {
-                        k: v
-                        for k, v in data.items()
-                        if k not in {"sdp", "candidate"}
-                    }
-                if target:
-                    data = normalize_call_signal_envelope(
-                        {**data, "type": mtype},
-                        call_id=str(data.get("call_id") or data.get("callId") or ""),
-                        sender_id=user_id,
-                        receiver_id=str(target),
-                    )
-                if target and await user_can_signal_target(user_id, target, data):
-                    await ws_manager.send_to(target, {**data, "from": user_id})
-                elif target:
-                    await websocket.send_text(
-                        json.dumps({"type": "error", "data": "unauthorized signal"})
-                    )
+                call_id = str(data.get("call_id") or data.get("callId") or "")
+                if not isinstance(target, str) or not call_id:
+                    continue
+                try:
+                    if mtype == "call:ringing":
+                        signal = normalize_call_signal_envelope(data, call_id=call_id,
+                            sender_id=user_id, receiver_id=target)
+                        if await user_can_signal_target(user_id, target, signal, session_id):
+                            await ws_manager.send_to(target, signal)
+                    else:
+                        await _persist_call_signal_payload(call_id, data, {**ws_user, "_auth_sid": session_id})
+                except HTTPException:
+                    await websocket.send_text(json.dumps({"type": "error", "data": "invalid or unauthorized call signal"}))
             elif mtype == "ping":
                 await websocket.send_text(json.dumps({"type": "pong"}))
     except WebSocketDisconnect:
@@ -5859,6 +5909,8 @@ async def _ensure_indexes() -> None:
             },
         ),
         ("calls", "conversation_id", {}),
+        ("call_signals", [("call_id", 1), ("to", 1), ("created_at", 1)], {}),
+        ("call_signals", [("call_id", 1), ("from", 1), ("to", 1), ("signal_id", 1)], {"unique": True}),
         ("login_attempts", "at", {}),
         ("login_attempts", "expires_at", {"expireAfterSeconds": 0}),
         ("rate_limits", "key", {"unique": True}),
