@@ -1,6 +1,6 @@
 # Native MLS transport — stage 1 (experimental)
 
-This standalone crate and mobile adapters are intentionally not autolinked into the production app. They reuse the existing Rust OpenMLS engine and JSON boundary, not a second cryptographic implementation. They do not change the protocol, storage format, device identity, existing WASM, server flags or call flow. No fallback to legacy encryption is added.
+This standalone crate and mobile adapters are intentionally not autolinked into the production app. They reuse the existing Rust OpenMLS engine and JSON boundary, not a second cryptographic implementation. They do not change the protocol, storage format, device identity, existing WASM, server flags or call flow. No fallback to legacy encryption is added. Stage 2 adds an explicit, local-only Expo staging adapter; see [native MLS staging instructions](../../docs/security/NATIVE_MLS_STAGING_PL.md).
 
 ## Verify on a development machine
 Requires Rust 1.91+ (same as the pinned core; use the version tested by that core). From the repository root:
@@ -32,7 +32,7 @@ Repeat for the app's supported ABIs and minSdk. The JNI library and Kotlin wrapp
 
 ## Required next stages (release gates)
 1. Compile and test all native artifacts; verify Rust lock and notices/license inventory against the exact linked artifacts. Reuse existing OpenMLS notices.
-2. Add SDK 54-compatible local Expo Modules API wrappers using AsyncFunction on a background queue/dispatcher; transport selection must be explicit, fail closed when selected native transport is unavailable, and never retry with another engine after a failed state mutation.
+2. Validate the experimental SDK 54 local Expo Modules API wrappers added in stage 2: autolinking, background execution, explicit transport selection and fail-closed behavior on physical devices. Do not retry with another engine after a failed state mutation.
 3. Keep the existing SQLite/SecureStore snapshot/outbox transaction and account-binding checks. Do not create a replacement device identity, change storage, or publish output before the durable commit.
 4. Validate WASM/native interoperability both ways (same sealed snapshot, key package, welcome, commit, message send/receive, restart, concurrent requests, rejection, retry, downgrade). Validate on physical iOS/Android; include lock screen, app termination, low memory and Unicode/large payloads. Audit FFI allocator ownership and secret copies; this layer does not promise complete memory zeroization.
 5. Native calling is a separate workstream: WebRTC/CallKit/PushKit already use native libraries; first validate current root CallEngineProvider on devices, then move call lifecycle ownership and buffering to Swift/Kotlin as needed. Preserve authenticated signaling, session IDs, idempotency, TURN and E2EE; never confuse MLS message encryption with media encryption.
