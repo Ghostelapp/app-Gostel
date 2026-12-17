@@ -3,6 +3,9 @@ import expo.modules.splashscreen.SplashScreenManager
 
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.content.Intent
 import android.graphics.Color
 import android.view.View
@@ -19,6 +22,9 @@ import expo.modules.ReactActivityDelegateWrapper
 class MainActivity : ReactActivity() {
   private var privacyOverlay: View? = null
   private var incomingCallWindowUntilMs: Long = 0L
+  private var paused = false
+  private val windowHandler = Handler(Looper.getMainLooper())
+  private val expireWindow = Runnable { clearIncomingCallWindow() }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     // Set the theme to AppTheme BEFORE onCreate to support
@@ -39,6 +45,7 @@ class MainActivity : ReactActivity() {
   }
 
   override fun onPause() {
+    paused = true
     if (!isIncomingCallWindowActive()) {
       addPrivacyOverlay()
     }
@@ -47,6 +54,7 @@ class MainActivity : ReactActivity() {
 
   override fun onResume() {
     super.onResume()
+    paused = false
     removePrivacyOverlay()
     markActivityResumed(isIncomingCallWindowActive())
   }
@@ -77,16 +85,26 @@ class MainActivity : ReactActivity() {
       intent.getBooleanExtra("ghostel_incoming_call", false) != true ||
       intent.getStringExtra("call_id").isNullOrBlank() ||
       intent.getStringExtra("caller_id").isNullOrBlank() ||
-      !IncomingCallIntentSecurity.isValid(this, intent)
+      !IncomingCallIntentSecurity.isValid(this, intent) ||
+      GhostelActiveCallService.suppressIncoming(intent.getStringExtra("call_id").orEmpty())
     ) {
-      incomingCallWindowUntilMs = 0L
+      clearIncomingCallWindow()
       return
     }
 
     synchronized(MainActivity::class.java) {
-      pendingIncomingCallIntent = Intent(intent)
+      val previous = pendingIncomingCallIntent
+      val explicit = !intent.getStringExtra("ghostel_call_action").isNullOrBlank()
+      val previousExplicit = !previous?.getStringExtra("ghostel_call_action").isNullOrBlank()
+      // A later generic notification/duplicate push cannot erase an answer tap.
+      if (!previousExplicit || explicit || SystemClock.elapsedRealtime() >= pendingIntentExpiresAtMs) {
+        pendingIncomingCallIntent = Intent(intent)
+        pendingIntentExpiresAtMs = SystemClock.elapsedRealtime() + INCOMING_CALL_WINDOW_MS
+      }
     }
-    incomingCallWindowUntilMs = System.currentTimeMillis() + INCOMING_CALL_WINDOW_MS
+    incomingCallWindowUntilMs = SystemClock.elapsedRealtime() + INCOMING_CALL_WINDOW_MS
+    windowHandler.removeCallbacks(expireWindow)
+    windowHandler.postDelayed(expireWindow, INCOMING_CALL_WINDOW_MS)
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
       setShowWhenLocked(true)
@@ -96,7 +114,6 @@ class MainActivity : ReactActivity() {
       window.addFlags(
           WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
           WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-          WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD or
           WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
       )
     }
@@ -104,7 +121,27 @@ class MainActivity : ReactActivity() {
   }
 
   private fun isIncomingCallWindowActive(): Boolean =
-    incomingCallWindowUntilMs > System.currentTimeMillis()
+    incomingCallWindowUntilMs > SystemClock.elapsedRealtime()
+
+  private fun clearIncomingCallWindow() {
+    incomingCallWindowUntilMs = 0L
+    windowHandler.removeCallbacks(expireWindow)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+      setShowWhenLocked(false)
+      setTurnScreenOn(false)
+    }
+    @Suppress("DEPRECATION")
+    window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+      WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+      WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD or
+      WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    if (paused) addPrivacyOverlay()
+  }
+
+  override fun onDestroy() {
+    windowHandler.removeCallbacks(expireWindow)
+    super.onDestroy()
+  }
 
   private fun addPrivacyOverlay() {
     if (privacyOverlay != null) return
@@ -150,13 +187,18 @@ class MainActivity : ReactActivity() {
   companion object {
     private const val INCOMING_CALL_WINDOW_MS = 2 * 60 * 1000L
     private var pendingIncomingCallIntent: Intent? = null
+    private var pendingIntentExpiresAtMs: Long = 0L
     private var pendingResumeAtMs: Long = 0L
     private var pendingResumeIncomingWindowActive: Boolean = false
 
     fun consumePendingIncomingCallIntent(): Intent? =
       synchronized(MainActivity::class.java) {
-        val intent = pendingIncomingCallIntent
+        val intent = pendingIncomingCallIntent?.takeIf {
+          SystemClock.elapsedRealtime() < pendingIntentExpiresAtMs &&
+            !GhostelActiveCallService.suppressIncoming(it.getStringExtra("call_id").orEmpty())
+        }
         pendingIncomingCallIntent = null
+        pendingIntentExpiresAtMs = 0L
         intent
       }
 
