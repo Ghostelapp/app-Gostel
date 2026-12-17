@@ -1,0 +1,13 @@
+apply plugin: 'com.android.library'
+apply plugin: 'expo-module-gradle-plugin'
+
+group = 'app.ghostel.mls'
+version = '0.1.0'
+
+android {
+  namespace 'app.ghostel.mls'
+  defaultConfig {
+    minSdkVersion 24
+    consumerProguardFiles 'consumer-rules.pro'
+  }
+}
