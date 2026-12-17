@@ -25,6 +25,7 @@ import {
   saveActiveCallState,
 } from './callState';
 import { callManager } from './callManager';
+import { normalizeCallControlAction } from './callControlAction';
 import {
   answerIncomingCallNative,
   bindCallKeepBridge,
@@ -533,7 +534,8 @@ export default function IncomingCallProvider({ children }: { children: React.Rea
     });
     const unsubControl = subscribeToCallControlEvents(({ call_id, action, actor_id }) => {
       if (!call_id) return;
-      const normalizedAction = String(action || '').toLowerCase();
+      const normalizedAction = normalizeCallControlAction(action);
+      if (!normalizedAction) return;
       (async () => {
         const locallyAccepted =
           normalizedAction === 'accepted' &&
@@ -559,6 +561,7 @@ export default function IncomingCallProvider({ children }: { children: React.Rea
         if (normalizedAction !== 'accepted') {
           cacheTerminatedCallId(call_id, normalizedAction || 'ENDED').catch(() => {});
         }
+        const wasRinging = incomingCallIdRef.current === call_id || incomingRef.current?.id === call_id;
         dismissedCallIdsRef.current.add(call_id);
         if (incomingCallIdRef.current === call_id) incomingCallIdRef.current = null;
         setIncoming((current) => (current?.id === call_id ? null : current));
@@ -567,8 +570,10 @@ export default function IncomingCallProvider({ children }: { children: React.Rea
           clearActiveCallState(call_id).catch(() => {});
         }
         cancelFullScreenIncomingCallNotification(call_id).catch(() => {});
-        stopVibration();
-        import('./sounds').then((sounds) => sounds.stopRingtone()).catch(() => {});
+        if (wasRinging) {
+          stopVibration();
+          import('./sounds').then((sounds) => sounds.stopRingtone()).catch(() => {});
+        }
         if (shouldDismissNativeCall) {
           try {
             endIncomingCallNative(call_id);
