@@ -39,3 +39,7 @@ google-play-service-account*.json
 *.tsbuildinfo
 
 app-example
+
+# Locally staged experimental native MLS artifacts; never commit binaries.
+/modules/ghostel-mls-experimental/
+/modules/.ghostel-mls-stage-*/
