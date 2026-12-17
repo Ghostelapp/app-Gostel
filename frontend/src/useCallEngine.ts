@@ -1905,7 +1905,7 @@ export function useCallEngine(params: CallSessionParams) {
       if (Platform.OS === 'android') {
         try {
           await startActiveCallService(id, callerName);
-          reportCallDiag('android_active_call_service_requested').catch(() => {});
+          reportCallDiag('android_active_call_service_confirmed').catch(() => {});
         } catch {
           reportCallDiag('android_active_call_service_start_failed').catch(() => {});
         }
