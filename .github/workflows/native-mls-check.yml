@@ -1,0 +1,18 @@
+name: Native MLS prototype checks
+on:
+  pull_request:
+    paths:
+      - 'crypto/ghostel-mls-native/**'
+      - 'crypto/ghostel-mls/**'
+      - '.github/workflows/native-mls-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ffi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.98.1 --profile minimal
+      - run: cargo +1.98.1 test --locked --manifest-path crypto/ghostel-mls-native/Cargo.toml
+      - run: cargo +1.98.1 build --release --locked --manifest-path crypto/ghostel-mls-native/Cargo.toml
