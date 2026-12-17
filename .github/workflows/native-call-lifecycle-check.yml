@@ -4,6 +4,12 @@ on:
     paths:
       - 'frontend/android/app/src/main/java/app/ghostel/**'
       - 'frontend/src/callControlAction.ts'
+      - 'frontend/src/nativeCallHandoff.ts'
+      - 'frontend/src/CallEngineProvider.tsx'
+      - 'frontend/src/IncomingCallProvider.tsx'
+      - 'frontend/src/callkeep.ts'
+      - 'frontend/src/useCallEngine.ts'
+      - 'frontend/app/**'
       - 'frontend/src/fcmBackground.ts'
       - 'frontend/tests/native-call*'
       - '.github/workflows/native-call-lifecycle-check.yml'
@@ -21,7 +27,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --experimental-strip-types --test frontend/tests/native-call-stage3.test.mjs
+      - run: node --experimental-strip-types --test frontend/tests/native-call-stage3*.test.mjs
   lease:
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -92,15 +92,21 @@ class MainActivity : ReactActivity() {
       return
     }
 
-    synchronized(MainActivity::class.java) {
-      val previous = pendingIncomingCallIntent
-      val explicit = !intent.getStringExtra("ghostel_call_action").isNullOrBlank()
-      val previousExplicit = !previous?.getStringExtra("ghostel_call_action").isNullOrBlank()
-      // A later generic notification/duplicate push cannot erase an answer tap.
-      if (!previousExplicit || explicit || SystemClock.elapsedRealtime() >= pendingIntentExpiresAtMs) {
-        pendingIncomingCallIntent = Intent(intent)
-        pendingIntentExpiresAtMs = SystemClock.elapsedRealtime() + INCOMING_CALL_WINDOW_MS
+    val action = intent.getStringExtra("ghostel_call_action").orEmpty()
+    if (action.isNotBlank()) {
+      if (!GhostelNativeActionJournal.offer(this, intent)) {
+        clearIncomingCallWindow()
+        return
       }
+      synchronized(MainActivity::class.java) {
+        if (pendingIncomingCallIntent?.getStringExtra("call_id") == intent.getStringExtra("call_id")) {
+          pendingIncomingCallIntent = null
+          pendingIntentExpiresAtMs = 0L
+        }
+      }
+    } else synchronized(MainActivity::class.java) {
+      pendingIncomingCallIntent = Intent(intent)
+      pendingIntentExpiresAtMs = SystemClock.elapsedRealtime() + INCOMING_CALL_WINDOW_MS
     }
     incomingCallWindowUntilMs = SystemClock.elapsedRealtime() + INCOMING_CALL_WINDOW_MS
     windowHandler.removeCallbacks(expireWindow)

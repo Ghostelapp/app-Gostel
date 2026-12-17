@@ -85,6 +85,6 @@ test('lock flags expire and generic pushes cannot overwrite a pending action', (
   assert.match(activity,/setShowWhenLocked\(false\)/);
   assert.match(activity,/setTurnScreenOn\(false\)/);
   assert.match(activity,/window\.clearFlags/);
-  assert.match(activity,/!previousExplicit \|\| explicit \|\|/);
+  assert.match(activity,/GhostelNativeActionJournal.offer\(this, intent\)/);
   assert.match(activity,/SystemClock\.elapsedRealtime\(\) < pendingIntentExpiresAtMs/);
 });

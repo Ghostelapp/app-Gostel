@@ -3,6 +3,7 @@ import { NativeModules, Platform } from 'react-native';
 type NativeCallNotification = {
   showIncomingCall?: (data: Record<string, string>) => Promise<boolean>;
   cancelIncomingCall?: (callId: string) => Promise<boolean>;
+  acknowledgeIncomingCall?: (eventId: string) => Promise<boolean>;
   consumeInitialIncomingCall?: () => Promise<Record<string, string> | null>;
   getCapabilities?: () => Promise<AndroidCallCapabilities>;
   openSettings?: (kind: AndroidSettingsKind) => Promise<boolean>;
@@ -80,4 +81,11 @@ export async function stopActiveCallService(callId: string): Promise<void> {
   const mod = getModule();
   if (!mod?.stopActiveCall) return;
   await mod.stopActiveCall(callId);
+}
+
+
+export async function acknowledgeNativeIncomingCall(eventId: string): Promise<void> {
+  const mod = getModule();
+  if (!eventId || !mod?.acknowledgeIncomingCall) return;
+  if (!await mod.acknowledgeIncomingCall(eventId)) throw new Error('Native action acknowledgement failed');
 }

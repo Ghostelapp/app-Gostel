@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import {
   View,
   Text,
@@ -25,15 +25,10 @@ import { useCallEngineContext } from '../../src/CallEngineProvider';
 export default function CallScreen() {
   const { loading, user } = useAuth();
   const params = useLocalSearchParams<{id: string; role?: string; caller_id?: string; conversation_id?: string}>();
-  const { session, start } = useCallEngineContext();
+  const { session, owns } = useCallEngineContext();
   const router = useRouter();
-  const [unavailable, setUnavailable] = useState(false);
-  useEffect(() => {
-    if (!loading && user?.id && typeof params.id === 'string') {
-      setUnavailable(!start({ id: params.id, role: params.role, caller_id: params.caller_id, conversation_id: params.conversation_id }));
-    }
-  }, [loading, user?.id, params.id, params.role, params.caller_id, params.conversation_id, start]);
-  if (!loading && (!user?.id || (unavailable && session?.id !== params.id))) {
+  // Navigation is presentation only: a URL may never answer or dial a call.
+  if (!loading && (!user?.id || typeof params.id !== 'string' || (!owns(params.id) && session?.id !== params.id))) {
     return <SafeAreaView style={styles.safe}>
       <View style={styles.content}>
         <Text style={styles.statusText}>Call unavailable or another call is active.</Text>
@@ -224,3 +219,4 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.error,
   },
 });
+

@@ -49,6 +49,7 @@ import Avatar from '../../src/Avatar';
 import CallHistoryBanner from '../../src/CallHistoryBanner';
 import { useAuth } from '../../src/auth';
 import { api, formatApiErrorDetail } from '../../src/api';
+import { useCallEngineContext } from '../../src/CallEngineProvider';
 import { theme } from '../../src/theme';
 import { assertMLSProtocol, messagesMLS, sendMLS } from '../../src/mls/client';
 import {
@@ -215,6 +216,7 @@ function messageSignature(messages: Message[]): string {
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const { dial } = useCallEngineContext();
   const { user } = useAuth();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
@@ -830,11 +832,8 @@ export default function ChatScreen() {
   const startCall = async () => {
     if (!conv) return;
     try {
-      const { data } = await api.post('/calls/start', {
-        conversation_id: conv.id,
-        mode: 'audio',
-      });
-      router.push(`/call/${data.id}?role=caller&conversation_id=${conv.id}`);
+      const params = await dial(conv.id, 'audio');
+      router.push({ pathname: '/call/[id]', params });
     } catch (e) {
       Alert.alert('Call failed', formatApiErrorDetail(e));
     }
@@ -2429,3 +2428,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 });
+

@@ -25,6 +25,8 @@ import {
   saveActiveCallState,
 } from './callState';
 import { callManager } from './callManager';
+import { useCallEngineContext } from './CallEngineProvider';
+import { handoffNativeAnswer, classifyNativeEnd, type HandoffResult } from './nativeCallHandoff';
 import { normalizeCallControlAction } from './callControlAction';
 import {
   answerIncomingCallNative,
@@ -49,6 +51,7 @@ import {
   cancelFullScreenIncomingCallNotification,
   consumeAndroidResumeEvent,
   consumeInitialNativeIncomingCall,
+  acknowledgeNativeIncomingCall,
   showFullScreenIncomingCallNotification,
   stopActiveCallService,
 } from './androidCallNotification';
@@ -82,6 +85,11 @@ const MOBILE_UNLOCK_ACTION_GUARD_MS = 1_800;
 
 export default function IncomingCallProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
+  const { start, session, owns } = useCallEngineContext();
+  const accountRef = useRef(user?.id);
+  accountRef.current = user?.id;
+  const nativeInFlight = useRef(false);
+  const pendingPresentation = useRef<{ id: string; role: string; caller_id: string; conversation_id: string } | null>(null);
   const router = useRouter();
   const pathname = usePathname();
   const [incoming, setIncoming] = useState<IncomingCall | null>(null);
@@ -95,6 +103,13 @@ export default function IncomingCallProvider({ children }: { children: React.Rea
   const actionGuardUntilRef = useRef(0);
   const actionGuardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pathnameRef = useRef(pathname);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  useEffect(() => {
+    pendingPresentation.current = null;
+    dismissedCallIdsRef.current.clear();
+    locallyAcceptedCallIdsRef.current.clear();
+  }, [user?.id]);
 
   useEffect(() => {
     pathnameRef.current = pathname;
@@ -231,41 +246,79 @@ export default function IncomingCallProvider({ children }: { children: React.Rea
     [user?.id, startVibration, guardCallActionsAfterUnlock],
   );
 
-  const handleNativeCallAction = useCallback(
-    async (call: IncomingCallPayload): Promise<boolean> => {
-      if (!call.action) return false;
-      dismissedCallIdsRef.current.add(call.id);
-      if (incomingCallIdRef.current === call.id) incomingCallIdRef.current = null;
-      await clearPendingIncomingCall(call.id).catch(() => {});
-      await clearActiveCallState(call.id).catch(() => {});
-      await cancelFullScreenIncomingCallNotification(call.id).catch(() => {});
-      if (call.action === 'answer') {
-        locallyAcceptedCallIdsRef.current.add(call.id);
-        await markCallLocallyAccepted(call.id).catch(() => {});
-      }
-      setIncoming((current) => (current?.id === call.id ? null : current));
-      stopVibration();
-      import('./sounds').then((s) => s.stopRingtone()).catch(() => {});
-      if (call.action === 'decline') {
-        await cacheTerminatedCallId(call.id, 'DECLINED').catch(() => {});
-        await callManager.declineCall(call.id).catch(() => {});
-        return true;
-      }
-      await callManager.acceptCall(call.id).catch(() => {});
-      await saveActiveCallState({
-        activeCallId: call.id,
-        callStatus: 'CONNECTING',
-        callerId: call.caller_id,
-        conversationId: call.conversation_id,
-        mode: call.mode,
-      }).catch(() => {});
-      router.replace(
-        `/call/${call.id}?role=callee&conversation_id=${call.conversation_id}&caller_id=${call.caller_id}`,
-      );
-      return true;
-    },
-    [router, stopVibration],
-  );
+  // All answer sources enter the root-owned engine, even if navigation is
+  // unavailable on a locked device. The engine is the sole /accept writer.
+  const startNativeAnswer = useCallback(async (id: string): Promise<HandoffResult> => {
+    const account = user?.id || '';
+    const isCurrent = () => !!account && accountRef.current === account;
+    if (isCurrent() && owns(id)) return 'started';
+    if (nativeInFlight.current) return 'retry';
+    nativeInFlight.current = true;
+    try {
+      return await handoffNativeAnswer(id, account, {
+        status: async (callId) => (await api.get(`/calls/${callId}/status`, { timeout: 5000 })).data,
+        isCurrent,
+        isTerminal: async (callId) => Boolean(await getCachedTerminatedCallStatus(callId)),
+        start: async (params) => {
+          if (!isCurrent()) return false;
+          // Set the synchronous marker before the engine can produce the
+          // accepted event; it is user intent, not confirmed media state.
+          locallyAcceptedCallIdsRef.current.add(params.id);
+          if (!start(params)) {
+            locallyAcceptedCallIdsRef.current.delete(params.id);
+            return false;
+          }
+          dismissedCallIdsRef.current.add(params.id);
+          markCallLocallyAccepted(params.id).catch(() => {});
+          const wasRinging = incomingCallIdRef.current === params.id;
+          if (wasRinging) incomingCallIdRef.current = null;
+          setIncoming((current) => current?.id === params.id ? null : current);
+          clearPendingIncomingCall(params.id).catch(() => {});
+          cancelFullScreenIncomingCallNotification(params.id).catch(() => {});
+          if (wasRinging) {
+            stopVibration();
+            import('./sounds').then((s) => s.stopRingtone()).catch(() => {});
+          }
+          pendingPresentation.current = params;
+          if (isCurrent() && AppState.currentState === 'active') {
+            try { router.replace({ pathname: '/call/[id]', params }); pendingPresentation.current = null; }
+            catch { /* engine already owns the call */ }
+          }
+          return true;
+        },
+      });
+    } finally { nativeInFlight.current = false; }
+  }, [user?.id, start, owns, router, stopVibration]);
+
+  const commitNativeEnd = useCallback(async (id: string, declineOnly = false): Promise<HandoffResult> => {
+    const account = user?.id;
+    if (!account || accountRef.current !== account) return 'retry';
+    try {
+      const { data } = await api.get(`/calls/${encodeURIComponent(id)}/status`, { timeout: 5000 });
+      if (accountRef.current !== account) return 'retry';
+      const endpoint = classifyNativeEnd(id, account, data, declineOnly);
+      if (!endpoint) return 'discarded';
+      await api.post(`/calls/${data.id || data.call_id}/${endpoint}`, undefined, { timeout: 5000 });
+      if (accountRef.current !== account) return 'discarded';
+      dismissedCallIdsRef.current.add(id);
+      if (pendingPresentation.current?.id === id) pendingPresentation.current = null;
+      const wasRinging = incomingCallIdRef.current === id;
+      if (wasRinging) incomingCallIdRef.current = null;
+      setIncoming((current) => current?.id === id ? null : current);
+      await clearPendingIncomingCall(id).catch(() => {});
+      await cancelFullScreenIncomingCallNotification(id).catch(() => {});
+      if (wasRinging) stopVibration();
+      return 'started';
+    } catch (error: any) {
+      return [403, 404, 410].includes(error?.response?.status) ? 'discarded' : 'retry';
+    }
+  }, [user?.id, stopVibration]);
+
+  const handleNativeCallAction = useCallback(async (call: Pick<IncomingCallPayload, 'id' | 'action'>): Promise<HandoffResult> => {
+    if (call.action === 'answer') return startNativeAnswer(call.id);
+    if (call.action === 'decline') return commitNativeEnd(call.id, true);
+    return 'discarded';
+  }, [startNativeAnswer, commitNativeEnd]);
 
   useEffect(() => {
     callManager.configure({
@@ -274,6 +327,7 @@ export default function IncomingCallProvider({ children }: { children: React.Rea
       isIncomingUiVisible: (callId: string) =>
         incomingCallIdRef.current === callId || incomingRef.current?.id === callId,
       restoreIncomingUi: (call, options) => {
+        if (locallyAcceptedCallIdsRef.current.has(call.id)) return;
         dismissedCallIdsRef.current.delete(call.id);
         showIncoming(call, options);
       },
@@ -298,6 +352,7 @@ export default function IncomingCallProvider({ children }: { children: React.Rea
           pathname: "/call/[id]" as const,
           params: { id: call.id, role, conversation_id: call.conversation_id, caller_id: call.caller_id },
         };
+        if (!start({ id: call.id, role, conversation_id: call.conversation_id, caller_id: call.caller_id })) return;
         if (!pathnameRef.current.includes(`/call/${call.id}`)) {
           router.replace(href);
         }
@@ -326,7 +381,7 @@ export default function IncomingCallProvider({ children }: { children: React.Rea
         });
       },
     });
-  }, [user?.id, router, showIncoming, stopVibration]);
+  }, [user?.id, router, showIncoming, stopVibration, start]);
 
   const cleanupTerminalCall = useCallback(
     (callId: string | null | undefined, status: string, reason: string) => {
@@ -372,14 +427,17 @@ export default function IncomingCallProvider({ children }: { children: React.Rea
         // Stop duplicate ringing on another device using the callee account.
         if (cid && acceptedBy === user?.id) {
           const locallyAccepted = locallyAcceptedCallIdsRef.current.has(cid) || await wasCallLocallyAccepted(cid).catch(() => false);
+          const wasRinging = incomingCallIdRef.current === cid || incomingRef.current?.id === cid;
           dismissedCallIdsRef.current.add(cid);
           if (incomingCallIdRef.current === cid) incomingCallIdRef.current = null;
           setIncoming((cur) => (cur?.id === cid ? null : cur));
           clearPendingIncomingCall(cid).catch(() => {});
           if (!locallyAccepted) clearActiveCallState(cid).catch(() => {});
           cancelFullScreenIncomingCallNotification(cid).catch(() => {});
-          stopVibration();
-          import('./sounds').then((s) => s.stopRingtone()).catch(() => {});
+          if (wasRinging) {
+            stopVibration();
+            import('./sounds').then((s) => s.stopRingtone()).catch(() => {});
+          }
           if (!locallyAccepted) {
             try {
               endIncomingCallNative(cid);
@@ -417,54 +475,56 @@ export default function IncomingCallProvider({ children }: { children: React.Rea
     [user?.id, showIncoming, cleanupTerminalCall, stopVibration]
   );
 
-  // Single WebSocket connection — capture the send() handle so reject() can
-  // immediately notify the caller without waiting for an HTTP roundtrip.
-  const { send: wsSend } = useWebSocket(onMessage, !!user);
+  // The shared WebSocket delivers authenticated call control events.
+  useWebSocket(onMessage, !!user);
 
-  // Bind the WS send handle + router to the CallKeep bridge so that native
-  // CallKeep events (Answer/Decline on the lockscreen) can drive the same
-  // WebRTC flow. One socket, no duplicate connections.
+  // Bind authenticated handoff callbacks; cleanup invalidates the binding.
   useEffect(() => {
     if (!user) return;
-    bindCallKeepBridge({ router, wsSend });
-    return subscribeToCallKeepActions(({ callId, action }) => {
-      if (action !== 'answer' && action !== 'end') return;
-      if (action === 'answer') {
-        locallyAcceptedCallIdsRef.current.add(callId);
-        markCallLocallyAccepted(callId).catch(() => {});
-        const current = incomingRef.current;
-        if (current?.id === callId) {
-          saveActiveCallState({
-            activeCallId: current.id,
-            callStatus: 'CONNECTING',
-            callerId: current.caller_id,
-            conversationId: current.conversation_id,
-            mode: current.mode,
-          }).catch(() => {});
-        }
-      }
+    const unbind = bindCallKeepBridge({ startAnswer: startNativeAnswer, endCall: commitNativeEnd });
+    const unsubscribe = subscribeToCallKeepActions(({ callId, action }) => {
+      if (action !== 'end') return;
       dismissedCallIdsRef.current.add(callId);
-      if (incomingCallIdRef.current === callId) incomingCallIdRef.current = null;
-      setIncoming((current) => (current?.id === callId ? null : current));
+      const wasRinging = incomingCallIdRef.current === callId;
+      if (wasRinging) incomingCallIdRef.current = null;
+      setIncoming((current) => current?.id === callId ? null : current);
       clearPendingIncomingCall(callId).catch(() => {});
-      stopVibration();
-      import('./sounds').then((sounds) => sounds.stopRingtone()).catch(() => {});
+      if (wasRinging) {
+        stopVibration();
+        import('./sounds').then((sounds) => sounds.stopRingtone()).catch(() => {});
+      }
     });
-  }, [user, router, stopVibration, wsSend]);
+    return () => { unsubscribe(); unbind(); };
+  }, [user?.id, stopVibration, startNativeAnswer, commitNativeEnd]);
 
   useEffect(() => {
     if (!user) return;
     let mounted = true;
 
+    let consuming = false;
     const consumeNativeIntent = async (): Promise<boolean> => {
-      const nativeCall = normalizeIncomingCallPayload(await consumeInitialNativeIncomingCall());
-      if (mounted && nativeCall) {
-        if (!(await handleNativeCallAction(nativeCall))) {
-          showIncoming(nativeCall, { notifyNative: false });
+      if (consuming) return true;
+      consuming = true;
+      try {
+        const raw = await consumeInitialNativeIncomingCall();
+        if (!mounted || !raw) return false;
+        // Durable events carry only ID + action; never trust push caller metadata.
+        if (raw.event_id) {
+          const outcome = await handleNativeCallAction({
+            id: String(raw.call_id || ''),
+            action: raw.action === 'answer' || raw.action === 'decline' ? raw.action : '',
+          });
+          if (outcome !== 'retry' && raw?.event_id) await acknowledgeNativeIncomingCall(raw.event_id);
+          if (outcome === 'discarded') await cancelFullScreenIncomingCallNotification(raw.call_id).catch(() => {});
+        } else {
+          // Compatibility with a pre-journal Android build.
+          const nativeCall = normalizeIncomingCallPayload(raw);
+          if (!nativeCall) return false;
+          if (nativeCall.action) await handleNativeCallAction(nativeCall);
+          else if (!locallyAcceptedCallIdsRef.current.has(nativeCall.id)) await showIncoming(nativeCall, { notifyNative: false });
         }
         return true;
-      }
-      return false;
+      } finally { consuming = false; }
     };
 
     const restorePendingCall = async () => {
@@ -595,6 +655,10 @@ export default function IncomingCallProvider({ children }: { children: React.Rea
         // The final passcode/keypad touch can otherwise land on a newly
         // rendered Answer/Decline button as the OS dismisses its lock screen.
         guardCallActionsAfterUnlock();
+        const pending = pendingPresentation.current;
+        if (pending && sessionRef.current?.id === pending.id && sessionRef.current.status !== 'ended') {
+          try { router.replace({ pathname: '/call/[id]', params: pending }); pendingPresentation.current = null; } catch {}
+        }
         restore('app_state_active')
           .catch(() => {})
           .finally(() => {
@@ -639,6 +703,7 @@ export default function IncomingCallProvider({ children }: { children: React.Rea
     user,
     showIncoming,
     handleNativeCallAction,
+    router,
     stopVibration,
     guardCallActionsAfterUnlock,
   ]);
@@ -687,41 +752,15 @@ export default function IncomingCallProvider({ children }: { children: React.Rea
   const accept = async () => {
     if (!incoming) return;
     const call = incoming;
-    dismissedCallIdsRef.current.add(call.id);
-    incomingCallIdRef.current = null;
-    setIncoming(null);
-    locallyAcceptedCallIdsRef.current.add(call.id);
-    await markCallLocallyAccepted(call.id).catch(() => {});
-    await saveActiveCallState({
-      activeCallId: call.id,
-      callStatus: 'CONNECTING',
-      callerId: call.caller_id,
-      conversationId: call.conversation_id,
-      mode: call.mode,
-    }).catch(() => {});
-    clearPendingIncomingCall(call.id).catch(() => {});
-    cancelFullScreenIncomingCallNotification(call.id).catch(() => {});
-    stopVibration();
     if (Platform.OS === 'ios') {
-      // Keep CallKit and its AVAudioSession alive through device unlock.
       if (!isIncomingCallNativeDisplayed(call.id)) {
         await displayIncomingCallNative({ callId: call.id, conversationId: call.conversation_id,
           callerId: call.caller_id, callerName: call.caller_name });
       }
-      await answerIncomingCallNative(call.id).catch(() => false);
-    } else {
-      try {
-        endIncomingCallNative(call.id);
-      } catch {
-        /* ignore */
-      }
+      // The resulting CallKit answer is routed through the same handoff.
+      if (!await answerIncomingCallNative(call.id)) return;
     }
-    try {
-      void callManager.acceptCall(call.id).catch(() => {});
-    } catch {
-      /* ignore */
-    }
-    router.replace(`/call/${call.id}?role=callee&conversation_id=${call.conversation_id}&caller_id=${call.caller_id}`);
+    await startNativeAnswer(call.id);
   };
 
   const reject = async (source: 'button' | 'modal_request_close' = 'button') => {
@@ -1014,3 +1053,4 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 });
+

@@ -4,6 +4,7 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState, Platform } from 'react-native';
+import type { HandoffResult } from './nativeCallHandoff';
 import {
   activateWebRtcAudioSession,
   deactivateWebRtcAudioSession,
@@ -24,9 +25,7 @@ const activeCalls = new Map<string, IncomingCallInfo>();
 const outgoingCalls = new Set<string>();
 const displayedCalls = new Set<string>();
 const answeredCalls = new Set<string>();
-const appHandledAnswers = new Set<string>();
 const suppressedEndEvents = new Set<string>();
-const routedAnsweredCalls = new Map<string, number>();
 const mountedCallScreens = new Set<string>();
 const actionListeners = new Set<(action: CallKeepAction) => void>();
 let nativeActionQueue: Promise<void> = Promise.resolve();
@@ -34,21 +33,23 @@ const handledAnswers = new Set<string>();
 const handledEnds = new Set<string>();
 
 function enqueueNativeAction(action: () => Promise<void>): Promise<void> {
-  nativeActionQueue = nativeActionQueue.then(action).catch((error) => {
+  const work = nativeActionQueue.then(action);
+  nativeActionQueue = work.catch((error) => {
     console.warn("[callkeep] native action failed", error);
   });
-  return nativeActionQueue;
+  return work;
 }
 
 const ACTIVE_CALL_PREFIX = 'ghostel_active_call_v1:';
 const PENDING_ANSWERED_CALL_KEY = 'ghostel_pending_answered_call_v1';
+const PENDING_END_PREFIX = 'ghostel_pending_native_end_v1:';
 
-type RouterLike = { push: (href: any) => void; replace?: (href: any) => void };
-let router: RouterLike | null = null;
-let wsSend: ((msg: any) => void) | null = null;
+let startAnswer: ((id: string) => Promise<HandoffResult>) | null = null;
+let bindingVersion = 0;
+let flushingAnswer = false;
+let flushEnd: ((id: string) => Promise<HandoffResult>) | null = null;
 
 const ANSWER_ROUTE_RETRY_MS = [100, 250, 500, 1000, 2000, 4000, 8000, 12000, 20000, 30000];
-const ANSWER_ROUTE_DEDUPE_MS = 750;
 const ANSWER_ROUTE_MAX_AGE_MS = 90_000;
 const SUPPRESSED_NATIVE_END_TTL_MS = 30_000;
 
@@ -87,13 +88,20 @@ const callKeepOptions = {
 };
 
 export function bindCallKeepBridge(opts: {
-  router: RouterLike;
-  wsSend: (msg: any) => void;
-}): void {
-  if (Platform.OS !== 'ios') return;
-  router = opts.router;
-  wsSend = opts.wsSend;
-  flushPendingAnsweredCall().catch(() => {});
+  startAnswer: (id: string) => Promise<HandoffResult>;
+  endCall: (id: string) => Promise<HandoffResult>;
+}): () => void {
+  if (Platform.OS !== 'ios') return () => {};
+  const version = ++bindingVersion;
+  startAnswer = opts.startAnswer;
+  flushEnd = opts.endCall;
+  enqueueNativeAction(flushPendingNativeActions);
+  return () => {
+    if (bindingVersion !== version) return;
+    ++bindingVersion;
+    startAnswer = null;
+    flushEnd = null;
+  };
 }
 
 export function subscribeToCallKeepActions(
@@ -143,10 +151,6 @@ function suppressedNativeEndKey(callId: string): string {
   return `ghostel_suppressed_callkeep_end_v1:${normalizeCallId(callId)}`;
 }
 
-function callHref(info: IncomingCallInfo): string {
-  return `/call/${info.callId}?role=callee&conversation_id=${info.conversationId}&caller_id=${info.callerId}`;
-}
-
 async function rememberIncomingCall(info: IncomingCallInfo): Promise<void> {
   const key = normalizeCallId(info.callId);
   if (!key) return;
@@ -174,72 +178,6 @@ async function getIncomingCallInfo(callId: string): Promise<IncomingCallInfo | n
   return null;
 }
 
-async function getIncomingCallInfoWithFallback(
-  callUUID: string,
-  reason: string,
-): Promise<IncomingCallInfo | null> {
-  const key = normalizeCallId(callUUID);
-  const cached = await getIncomingCallInfo(callUUID);
-  if (cached) {
-    logCallEvent('CALLKIT_UUID_TO_CALL_ID_FOUND', {
-      callId: cached.callId,
-      reason,
-    });
-    return cached;
-  }
-
-  logCallEvent('CALLKIT_UUID_TO_CALL_ID_MISSING', {
-    callId: callUUID,
-    reason,
-  });
-
-  try {
-    const local = await getActiveCallState();
-    if (local?.activeCallId && normalizeCallId(local.activeCallId) === key) {
-      const info: IncomingCallInfo = {
-        callId: local.activeCallId,
-        conversationId: local.conversationId,
-        callerId: local.callerId,
-        callerName: 'Caller',
-      };
-      await rememberIncomingCall(info);
-      logCallEvent('CALLKIT_UUID_TO_CALL_ID_FOUND', {
-        callId: info.callId,
-        reason: `${reason}:local_state`,
-      });
-      return info;
-    }
-  } catch {
-    /* backend status fallback remains available */
-  }
-
-  try {
-    const { api } = require('./api');
-    const { data } = await api.get(`/calls/${callUUID}/status`, { timeout: 3000 });
-    const callId = String(data?.call_id || data?.id || callUUID);
-    const conversationId = String(data?.conversation_id || data?.conversationId || '');
-    const callerId = String(data?.caller_id || data?.callerId || '');
-    if (callId && conversationId && callerId) {
-      const info: IncomingCallInfo = {
-        callId,
-        conversationId,
-        callerId,
-        callerName: String(data?.caller_name || 'Caller'),
-      };
-      await rememberIncomingCall(info);
-      logCallEvent('CALLKIT_UUID_TO_CALL_ID_FOUND', {
-        callId: info.callId,
-        reason: `${reason}:backend_status`,
-      });
-      return info;
-    }
-  } catch {
-    /* no fallback info */
-  }
-
-  return null;
-}
-
 function extractCallKeepUuid(event: any): string {
   return String(
     event?.callUUID ||
@@ -254,7 +192,7 @@ function extractCallKeepUuid(event: any): string {
   );
 }
 
-async function replayCallKeepEvent(event: any): Promise<void> {
+async function replayCallKeepEvent(event: any, defer = false): Promise<void> {
   const name = String(event?.name || event?.type || '');
   if (name.includes('DidActivateAudioSession')) { activateWebRtcAudioSession(); return; }
   if (name.includes('DidDeactivateAudioSession')) { deactivateWebRtcAudioSession(); return; }
@@ -265,9 +203,9 @@ async function replayCallKeepEvent(event: any): Promise<void> {
   }
   if (!callUUID) return;
   if (name.includes('PerformAnswerCallAction') || name === 'answerCall') {
-    await handleAnswerCall(callUUID);
+    await handleAnswerCall(callUUID, defer);
   } else if (name.includes('PerformEndCallAction') || name === 'endCall') {
-    await handleEndCall(callUUID, { fromInitialEvent: true });
+    await handleEndCall(callUUID, { fromInitialEvent: true, defer });
   }
 }
 
@@ -287,80 +225,6 @@ async function clearPendingIncomingCall(callId: string): Promise<void> {
   } catch {
     /* best-effort state cleanup */
   }
-}
-
-async function markLocallyAcceptedCall(callId: string): Promise<void> {
-  try {
-    const store = require('./incomingCallStore');
-    await store.markCallLocallyAccepted(callId);
-  } catch {
-    /* best-effort local accepted marker */
-  }
-}
-
-async function saveAcceptedCallState(info: IncomingCallInfo): Promise<void> {
-  try {
-    const { saveActiveCallState } = require('./callState');
-    await saveActiveCallState({
-      activeCallId: info.callId,
-      callStatus: 'CONNECTING',
-      callerId: info.callerId,
-      conversationId: info.conversationId,
-      mode: 'audio',
-    });
-  } catch {
-    /* best-effort resume state */
-  }
-}
-
-function requestAppForegroundFromCallKeep(): void {
-  if (Platform.OS !== 'ios') return;
-  try {
-    const RNCallKeep = require('react-native-callkeep').default;
-    RNCallKeep.backToForeground?.();
-  } catch {
-    /* CallKeep may not expose this on every iOS build */
-  }
-}
-
-function navigateToAnsweredCall(href: string, callId: string, force = false): boolean {
-  if (!router) return false;
-  const key = normalizeCallId(callId) || href;
-  if (mountedCallScreens.has(key) || handledEnds.has(key)) return false;
-  const now = Date.now();
-  const lastRoutedAt = routedAnsweredCalls.get(key) || 0;
-  if (!force && lastRoutedAt && now - lastRoutedAt < ANSWER_ROUTE_DEDUPE_MS) return false;
-  routedAnsweredCalls.set(key, now);
-  try {
-    if (router.replace) {
-      router.replace(href);
-    } else {
-      router.push(href);
-    }
-  } catch {
-    routedAnsweredCalls.delete(key);
-    logCallEvent('IOS_CALLKIT_ROUTE_NAVIGATION_FAILED', {
-      callId,
-      appState: AppState.currentState,
-    });
-    return false;
-  }
-  return true;
-}
-
-async function storePendingAnsweredCall(info: IncomingCallInfo): Promise<void> {
-  const href = callHref(info);
-  await AsyncStorage.setItem(
-    PENDING_ANSWERED_CALL_KEY,
-    JSON.stringify({
-      href,
-      callId: info.callId,
-      conversationId: info.conversationId,
-      callerId: info.callerId,
-      callerName: info.callerName,
-      createdAt: Date.now(),
-    }),
-  );
 }
 
 export async function clearPendingAnsweredCall(callId?: string): Promise<void> {
@@ -383,186 +247,52 @@ export async function clearPendingAnsweredCall(callId?: string): Promise<void> {
   }
 }
 
-async function routeOrDeferAnsweredCall(info: IncomingCallInfo): Promise<void> {
-  const href = callHref(info);
-  await saveAcceptedCallState(info);
-  await storePendingAnsweredCall(info);
-  requestAppForegroundFromCallKeep();
-  // Mount the media owner while backgrounded; answering must not wait for unlock.
-  const canRouteNow = !!router;
-  const routed = canRouteNow ? navigateToAnsweredCall(href, info.callId, true) : false;
-  reportCallKeepDiag(info, routed ? 'callkit_answer_route_attempted' : 'callkit_answer_route_deferred', {
-    app_state: AppState.currentState,
-    router_ready: !!router,
-    immediate: true,
-  });
-  ANSWER_ROUTE_RETRY_MS.forEach((delay) => {
-    setTimeout(() => {
-      flushPendingAnsweredCall().catch(() => {});
-    }, delay);
-  });
-}
-
+// Persist the explicit action before attempting authenticated handoff. No
+// cached caller metadata, WS accept, or navigation is used as authority.
 async function flushPendingAnsweredCall(): Promise<void> {
-  if (!router) return;
-  const raw = await AsyncStorage.getItem(PENDING_ANSWERED_CALL_KEY);
-  if (!raw) return;
-  let href = raw;
-  let callId = '';
-  let createdAt = 0;
-  let pendingInfo: IncomingCallInfo | null = null;
+  const dispatch = startAnswer;
+  if (!dispatch || flushingAnswer) return;
+  flushingAnswer = true;
   try {
-    const parsed = JSON.parse(raw);
-    href = String(parsed?.href || raw);
-    callId = String(parsed?.callId || '');
-    createdAt = Number(parsed?.createdAt || 0);
-    if (callId && parsed?.conversationId && parsed?.callerId) {
-      pendingInfo = {
-        callId,
-        conversationId: String(parsed.conversationId),
-        callerId: String(parsed.callerId),
-        callerName: String(parsed.callerName || 'Ghostel call'),
-      };
-    }
-  } catch {
-    const match = raw.match(/\/call\/([^?]+)/);
-    callId = match?.[1] || '';
-  }
-  if (createdAt && Date.now() - createdAt > ANSWER_ROUTE_MAX_AGE_MS) {
-    await AsyncStorage.removeItem(PENDING_ANSWERED_CALL_KEY);
-    return;
-  }
-  if (callId) {
-    if (handledEnds.has(normalizeCallId(callId)) || await getCachedTerminatedCallStatus(callId)) {
-      await clearPendingAnsweredCall(callId);
+    const raw = await AsyncStorage.getItem(PENDING_ANSWERED_CALL_KEY);
+    if (!raw) return;
+    let pending: { callId?: string; createdAt?: number };
+    try { pending = JSON.parse(raw); } catch { await AsyncStorage.removeItem(PENDING_ANSWERED_CALL_KEY); return; }
+    const id = String(pending.callId || '');
+    const age = Date.now() - Number(pending.createdAt || 0);
+    if (!id || age < 0 || age > ANSWER_ROUTE_MAX_AGE_MS || handledEnds.has(normalizeCallId(id))) {
+      await clearPendingAnsweredCall(id);
       return;
     }
-    const backendStatus = await getBackendCallStatus(callId);
-    const mappedStatus = mapBackendCallStatus(backendStatus?.status);
-    if (
-      backendStatus &&
-      (backendStatus?.ended_at ||
-        backendStatus?.endedAt ||
-        isTerminalCallStatus(mappedStatus))
-    ) {
-      await AsyncStorage.removeItem(PENDING_ANSWERED_CALL_KEY);
-      return;
+    const result = await dispatch(id);
+    if (startAnswer !== dispatch) return;
+    if (result === 'retry') return;
+    await clearPendingAnsweredCall(id);
+    if (result === 'started') {
+      answeredCalls.add(normalizeCallId(id));
+      logCallEvent('IOS_NATIVE_ANSWER_ENGINE_HANDOFF', { callId: id });
+    } else {
+      endIncomingCallNative(id);
     }
-  }
-  if (!href) return;
-  // A lookup may finish after the screen mounted or the user ended the call.
-  // Never replace the existing media owner or reopen a terminated call.
-  if (handledEnds.has(normalizeCallId(callId)) ||
-      await getCachedTerminatedCallStatus(callId)) return;
-  const routed = navigateToAnsweredCall(href, callId, true);
-  if (pendingInfo) {
-    reportCallKeepDiag(
-      pendingInfo,
-      routed ? 'callkit_answer_route_retry' : 'callkit_answer_route_retry_skipped',
-      {
-        app_state: AppState.currentState,
-        router_ready: !!router,
-      },
-    );
-  }
+  } finally { flushingAnswer = false; }
 }
 
-async function handleAnswerCall(callUUID: string): Promise<void> {
+async function handleAnswerCall(callUUID: string, defer = false): Promise<void> {
   const key = normalizeCallId(callUUID);
-  if (!key || handledAnswers.has(key) || handledEnds.has(key)) return;
+  if (!key || handledAnswers.has(key) || handledEnds.has(key) || mountedCallScreens.has(key)) return;
+  if (await getCachedTerminatedCallStatus(callUUID)) { endIncomingCallNative(callUUID); return; }
+  await AsyncStorage.setItem(PENDING_ANSWERED_CALL_KEY, JSON.stringify({ callId: key, createdAt: Date.now() }));
   handledAnswers.add(key);
-  logCallEvent('IOS_CALLKIT_ANSWER_ACTION_START', {
-    callId: callUUID,
-    appState: AppState.currentState,
-  });
-  logCallEvent('IOS_CALLKIT_ANSWER_UUID_RECEIVED', {
-    callId: callUUID,
-    nativeUuid: callUUID,
-  });
-  logCallEvent('IOS_CALLKIT_ANSWER_ACTION', {
-    callId: callUUID,
-    appState: AppState.currentState,
-  });
-  const cachedTerminalStatus = await getCachedTerminatedCallStatus(callUUID);
-  if (cachedTerminalStatus) {
-    logCallEvent('STALE_PUSH_IGNORED', {
-      callId: callUUID,
-      terminalStatus: cachedTerminalStatus,
-      source: 'callkit_answer_cached_terminal',
-    });
-    endIncomingCallNative(callUUID);
-    return;
-  }
-  const info = await getIncomingCallInfoWithFallback(callUUID, 'answer');
-  if (!info) {
-    endIncomingCallNative(callUUID);
-    return;
-  }
-  logCallEvent('IOS_CALLKIT_ANSWER_CALL_ID_FOUND', {
-    callId: info.callId,
-    nativeUuid: callUUID,
-  });
-
   answeredCalls.add(key);
-  await markLocallyAcceptedCall(info.callId);
-  await clearPendingIncomingCall(info.callId);
-  logCallEvent('IOS_CALLKIT_RING_TIMEOUT_CANCELLED', {
-    callId: info.callId,
-  });
-  await saveAcceptedCallState(info);
-  logCallEvent('IOS_WEBRTC_CONNECTING_AFTER_ANSWER', {
-    callId: info.callId,
-  });
-  logCallEvent('IOS_WEBRTC_START_AFTER_CALLKIT_ANSWER', {
-    callId: info.callId,
-  });
-  emitCallKeepAction({ callId: info.callId, action: 'answer' });
+  logCallEvent('IOS_CALLKIT_ANSWER_INTENT_SAVED', { callId: key });
+  if (!defer) await flushPendingNativeActions();
+  scheduleNativeActionRetries();
+}
 
-  // answerIncomingCall() also emits answerCall. The in-app answer button owns
-  // API and navigation, so consume that duplicate native event.
-  if (appHandledAnswers.delete(key)) return;
-
-  // Persist the destination before any network request. iOS may suspend the
-  // JavaScript runtime while the user is entering the device passcode; the
-  // AppState listener can then finish routing as soon as the app is active.
-  await routeOrDeferAnsweredCall(info);
-  reportCallKeepDiag(info, 'callkit_answer_route_requested', {
-    native_displayed: displayedCalls.has(key),
+function scheduleNativeActionRetries(): void {
+  ANSWER_ROUTE_RETRY_MS.forEach(delay => {
+    setTimeout(() => { enqueueNativeAction(flushPendingNativeActions); }, delay);
   });
-  logCallEvent('IOS_CALLKIT_ANSWER_ACTION_FULFILLED', {
-    callId: info.callId,
-    appState: AppState.currentState,
-  });
-
-  try {
-    wsSend?.({
-      type: 'call:accept',
-      to: info.callerId,
-      call_id: info.callId,
-      conversation_id: info.conversationId,
-    });
-  } catch {
-    /* the API call below remains authoritative */
-  }
-  try {
-    const { api } = require('./api');
-    api.post(`/calls/${info.callId}/accept`, undefined, { timeout: 5000 })
-      .then((response: any) => {
-        logCallEvent('IOS_CALLKIT_ACCEPT_SENT_TO_BACKEND', {
-          callId: info.callId,
-          status: String(response?.data?.status || response?.data?.accepted || ''),
-        });
-        const status = mapBackendCallStatus(response?.data?.status);
-        if (response?.data?.accepted === false || isTerminalCallStatus(status)) {
-          cacheTerminatedCallId(info.callId, isTerminalCallStatus(status) ? status : 'ENDED').catch(() => {});
-          emitCallKeepAction({ callId: info.callId, action: 'end' });
-          endIncomingCallNative(info.callId);
-        }
-      })
-      .catch(() => {});
-  } catch {
-    /* the persisted signaling path can still connect the call */
-  }
 }
 
 async function markSuppressedNativeEnd(callId: string): Promise<void> {
@@ -580,34 +310,6 @@ async function consumeSuppressedNativeEnd(callId: string): Promise<boolean> {
   await AsyncStorage.removeItem(storageKey);
   const timestamp = Number(raw);
   return Number.isFinite(timestamp) && Date.now() - timestamp <= SUPPRESSED_NATIVE_END_TTL_MS;
-}
-
-async function getBackendCallStatus(callId: string): Promise<any | null> {
-  try {
-    const { api } = require('./api');
-    const { data } = await api.get(`/calls/${callId}/status`, { timeout: 3000 });
-    return data || null;
-  } catch {
-    return null;
-  }
-}
-
-function reportCallKeepDiag(
-  info: IncomingCallInfo,
-  reason: string,
-  extra: Record<string, unknown> = {},
-): void {
-  try {
-    const { api } = require('./api');
-    api.post(`/calls/${info.callId}/diag`, {
-      reason,
-      status: 'callkeep',
-      app_state: AppState.currentState,
-      ...extra,
-    }).catch(() => {});
-  } catch {
-    /* diagnostics must never affect call handling */
-  }
 }
 
 async function hydrateFromCallKeepDisplay(event: any): Promise<void> {
@@ -647,110 +349,50 @@ async function hydrateFromCallKeepDisplay(event: any): Promise<void> {
   }
 }
 
+async function flushPendingNativeActions(): Promise<void> {
+  const dispatch = flushEnd;
+  if (dispatch) {
+    const keys = (await AsyncStorage.getAllKeys()).filter(key => key.startsWith(PENDING_END_PREFIX));
+    for (const key of keys) {
+      if (dispatch !== flushEnd) return;
+      const id = key.slice(PENDING_END_PREFIX.length);
+      const age = Date.now() - Number(await AsyncStorage.getItem(key));
+      if (age < 0 || age > ANSWER_ROUTE_MAX_AGE_MS) { await AsyncStorage.removeItem(key); continue; }
+      const result = await dispatch(id);
+      if (dispatch !== flushEnd) return;
+      if (result !== 'retry') await AsyncStorage.removeItem(key);
+    }
+  }
+  await flushPendingAnsweredCall();
+}
+
 async function handleEndCall(
   callUUID: string,
-  { fromInitialEvent = false }: { fromInitialEvent?: boolean } = {},
+  { fromInitialEvent = false, defer = false }: { fromInitialEvent?: boolean; defer?: boolean } = {},
 ): Promise<void> {
   const key = normalizeCallId(callUUID);
-  if (!key) return;
-  logCallEvent('IOS_CALLKIT_END_ACTION_START', {
-    callId: callUUID,
-    appState: AppState.currentState,
-  });
-  const activeStateAtEnd = await getActiveCallState().catch(() => null);
-  logCallEvent('IOS_CALLKIT_END_ACTION_TRIGGERED', {
-    callId: callUUID,
-    END_ACTION_REASON: fromInitialEvent ? 'initial_event' : 'native_end_event',
-    CALL_STATUS_AT_END_ACTION: activeStateAtEnd?.callStatus || '',
-    CALL_ID_AT_END_ACTION: activeStateAtEnd?.activeCallId || '',
-    appState: AppState.currentState,
-  });
-  logCallEvent('IOS_CALLKIT_END_ACTION', {
-    callId: callUUID,
-    appState: AppState.currentState,
-    fromInitialEvent,
-  });
-
+  if (!key || handledEnds.has(key)) return;
   const persistentSuppressedEnd = await consumeSuppressedNativeEnd(callUUID);
   if (suppressedEndEvents.delete(key) || persistentSuppressedEnd) {
     answeredCalls.delete(key);
-    appHandledAnswers.delete(key);
     await forgetIncomingCall(callUUID);
     return;
   }
 
-  // UUID and local state are sufficient to terminate; never wait for an HTTP lookup.
-  const info = await getIncomingCallInfo(callUUID);
-  if (info) {
-    logCallEvent('IOS_CALLKIT_END_CALL_ID_FOUND', {
-      callId: info.callId,
-      nativeUuid: callUUID,
-    });
-  }
-  // A native end action is an explicit user intent, even immediately after unlock.
-  const wasAnswered = answeredCalls.has(key) || outgoingCalls.has(key) || info?.outgoing === true ||
-    (activeStateAtEnd?.activeCallId === callUUID &&
-      ['CONNECTING', 'ACTIVE', 'RECONNECTING'].includes(activeStateAtEnd.callStatus));
-  const terminalStatus = wasAnswered ? 'ENDED' : 'DECLINED';
-  if (handledEnds.has(key)) return;
+  // Write before clearing the pending answer or disconnecting local media.
+  // The backend operation is replayed only after authentication is available.
+  await AsyncStorage.setItem(PENDING_END_PREFIX + key, String(Date.now()));
   handledEnds.add(key);
-  await clearPendingAnsweredCall(callUUID).catch(() => {});
-  emitCallKeepAction({ callId: callUUID, action: 'end' });
+  await clearPendingAnsweredCall(key).catch(() => {});
+  emitCallKeepAction({ callId: key, action: 'end' });
   answeredCalls.delete(key);
-  appHandledAnswers.delete(key);
-  routedAnsweredCalls.delete(key);
-  await forgetIncomingCall(callUUID);
-  await clearPendingIncomingCall(callUUID);
-  await clearActiveCallState(callUUID).catch(() => {});
-  await cacheTerminatedCallId(callUUID, terminalStatus).catch(() => {});
-  if (!info) {
-    try {
-      const { api } = require('./api');
-      await api.post(`/calls/${callUUID}/${wasAnswered ? "end" : "decline"}`, undefined, { timeout: 5000 });
-    } catch {
-      /* backend may not know this UUID */
-    }
-    return;
-  }
-  await clearPendingIncomingCall(info.callId).catch(() => {});
-  await clearActiveCallState(info.callId).catch(() => {});
-  await cacheTerminatedCallId(info.callId, terminalStatus).catch(() => {});
-  reportCallKeepDiag(info, 'callkeep_end_honored', {
-    answered: wasAnswered,
-    from_initial_event: fromInitialEvent,
-
-  });
-  logCallEvent('IOS_CALLKIT_END_ACTION_FULFILLED', {
-    callId: info.callId,
-    answered: wasAnswered,
-  });
-
-  try {
-    wsSend?.({
-      type: wasAnswered ? 'call:end' : 'call:reject',
-      to: info.callerId,
-      call_id: info.callId,
-      conversation_id: info.conversationId,
-    });
-  } catch {
-    /* the server update below remains authoritative */
-  }
-  try {
-    const { api } = require('./api');
-    if (wasAnswered) {
-      void api.post(`/calls/${info.callId}/end`, undefined, { timeout: 5000 }).catch(() => {});
-      logCallEvent('IOS_END_SENT_TO_BACKEND', {
-        callId: info.callId,
-      });
-    } else {
-      void api.post(`/calls/${info.callId}/decline`, undefined, { timeout: 5000 }).catch(() => {});
-      logCallEvent('IOS_DECLINE_SENT_TO_BACKEND', {
-        callId: info.callId,
-      });
-    }
-  } catch {
-    /* best-effort server record */
-  }
+  await forgetIncomingCall(key);
+  await clearPendingIncomingCall(key);
+  await clearActiveCallState(key).catch(() => {});
+  await cacheTerminatedCallId(key, 'ENDED').catch(() => {});
+  logCallEvent('IOS_NATIVE_END_INTENT_SAVED', { callId: key, fromInitialEvent });
+  if (!defer) await flushPendingNativeActions();
+  scheduleNativeActionRetries();
 }
 
 export async function setupCallKeep(): Promise<boolean> {
@@ -781,7 +423,7 @@ export async function setupCallKeep(): Promise<boolean> {
         logCallEvent('IOS_LOCK_SCREEN_INCOMING_CALL_REPORTED', {
           callId: event?.callUUID || event?.payload?.call_id || '',
         });
-        hydrateFromCallKeepDisplay(event).catch(() => {});
+        enqueueNativeAction(() => hydrateFromCallKeepDisplay(event));
       });
       RNCallKeep.addEventListener('didPerformSetMutedCallAction', (event: { callUUID: string; muted: boolean }) => {
         emitCallKeepAction({ callId: event.callUUID, action: 'mute', muted: event.muted });
@@ -814,9 +456,10 @@ export async function setupCallKeep(): Promise<boolean> {
         deactivateWebRtcAudioSession();
       });
       RNCallKeep.addEventListener('didLoadWithEvents', (events: any[]) => {
-        for (const event of Array.isArray(events) ? events : []) {
-          enqueueNativeAction(() => replayCallKeepEvent(event));
-        }
+        enqueueNativeAction(async () => {
+          for (const event of Array.isArray(events) ? events : []) await replayCallKeepEvent(event, true);
+          await flushPendingNativeActions();
+        });
       });
 
       AppState.addEventListener('change', async (state) => {
@@ -847,7 +490,7 @@ export async function setupCallKeep(): Promise<boolean> {
             logCallEvent('APP_RESUME_CALL_SYNC_RESULT', { activeCallId: null });
           }
         } catch {}
-        flushPendingAnsweredCall().catch(() => {});
+        enqueueNativeAction(flushPendingNativeActions);
 
       });
 
@@ -856,10 +499,11 @@ export async function setupCallKeep(): Promise<boolean> {
       // Replay a CallKit action made before the JavaScript bridge was ready.
       try {
         const events = await RNCallKeep.getInitialEvents?.();
-        for (const event of Array.isArray(events) ? events : []) {
-          await enqueueNativeAction(() => replayCallKeepEvent(event));
-        }
-        RNCallKeep.clearInitialEvents?.();
+        await enqueueNativeAction(async () => {
+          for (const event of Array.isArray(events) ? events : []) await replayCallKeepEvent(event, true);
+          RNCallKeep.clearInitialEvents?.();
+          await flushPendingNativeActions();
+        });
       } catch {
         /* live event listeners remain available */
       }
@@ -910,14 +554,9 @@ export async function answerIncomingCallNative(callId: string): Promise<boolean>
     if (!(await setupCallKeep())) return false;
     const RNCallKeep = require('react-native-callkeep').default;
     answeredCalls.add(key);
-    appHandledAnswers.add(key);
-    await markLocallyAcceptedCall(callId);
-    await clearPendingIncomingCall(callId);
     await RNCallKeep.answerIncomingCall(callId);
-    setTimeout(() => appHandledAnswers.delete(key), 5_000);
     return true;
   } catch {
-    appHandledAnswers.delete(key);
     return false;
   }
 }
@@ -938,9 +577,7 @@ export function endIncomingCallNative(callId: string): void {
     clearPendingAnsweredCall(callId).catch(() => {});
     forgetIncomingCall(callId).catch(() => {});
     answeredCalls.delete(key);
-    appHandledAnswers.delete(key);
-    routedAnsweredCalls.delete(key);
-    setTimeout(() => suppressedEndEvents.delete(key), 5_000);
+      setTimeout(() => suppressedEndEvents.delete(key), 5_000);
   } catch {
     suppressedEndEvents.delete(key);
   }
@@ -986,3 +623,4 @@ export async function setNativeCallSpeaker(callId: string, speaker: boolean): Pr
   if (!route) throw new Error('Audio route unavailable');
   await native.setAudioRoute(callId, route.name);
 }
+

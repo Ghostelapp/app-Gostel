@@ -29,7 +29,7 @@ import {
   syncConversationKeyTrust,
   type E2EECallSignalPayload,
 } from './e2ee';
-import { logCallEvent, cacheTerminatedCallId, clearActiveCallState } from './callState';
+import { logCallEvent, cacheTerminatedCallId, clearActiveCallState, saveActiveCallState } from './callState';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -1817,7 +1817,16 @@ export function useCallEngine(params: CallSessionParams) {
         try {
           const { data } = await api.post(`/calls/${id}/accept`, undefined, { timeout: 5000 });
           if (cancelled || endedRef.current) return;
-          if (!data?.accepted) { void closeCallFromPeer('Call no longer available'); return; }
+          if (data?.accepted !== true) { void closeCallFromPeer('Call no longer available'); return; }
+          // Persist CONNECTING only after authoritative acceptance by this device.
+          await saveActiveCallState({
+            activeCallId: id, callStatus: 'CONNECTING', callerId: callerIdParam || '',
+            conversationId: conversationIdParam || '', mode: 'audio',
+          }).catch(() => {});
+          if (cancelled || endedRef.current) {
+            await clearActiveCallState(id).catch(() => {});
+            return;
+          }
           startNegotiationDeadline();
         } catch (error: any) {
           if (!cancelled && !endedRef.current) void closeCallFromPeer('Call acceptance unavailable');
@@ -1908,6 +1917,8 @@ export function useCallEngine(params: CallSessionParams) {
           reportCallDiag('android_active_call_service_confirmed').catch(() => {});
         } catch {
           reportCallDiag('android_active_call_service_start_failed').catch(() => {});
+          if (!cancelled && !endedRef.current) void endCall('Background audio service unavailable');
+          return;
         }
       }
 
@@ -2085,3 +2096,4 @@ export function useCallEngine(params: CallSessionParams) {
 }
 
 export type CallEngineSnapshot = ReturnType<typeof useCallEngine>;
+

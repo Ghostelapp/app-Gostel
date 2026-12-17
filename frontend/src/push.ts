@@ -438,11 +438,8 @@ export function subscribeToNotificationTaps(
           const { showIncomingCallFromPush } = require('./incomingCallStore');
           showIncomingCallFromPush(data).catch(() => {});
         } catch {
-          const conv = data.conversation_id || '';
-          const caller = data.caller_id || '';
-          router.push(
-            `/call/${data.call_id}?role=callee${conv ? `&conversation_id=${conv}` : ''}${caller ? `&caller_id=${caller}` : ''}`,
-          );
+          // Opening a notification is not consent to answer a call.
+          // The authenticated incoming-call provider will recover the invite.
         }
       } else if (screen === 'chat' && data.conversation_id) {
         router.push(`/chat/${data.conversation_id}`);
@@ -469,3 +466,4 @@ export function subscribeToNotificationTaps(
     return () => {};
   }
 }
+

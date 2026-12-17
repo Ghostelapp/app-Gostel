@@ -143,6 +143,17 @@ class GhostelCallNotificationModule(
   @ReactMethod
   fun consumeInitialIncomingCall(promise: Promise) {
     try {
+      val event = GhostelNativeActionJournal.peek(reactContext)
+      if (event != null) {
+        val map = Arguments.createMap().apply {
+          for (key in listOf("event_id", "call_id", "action")) {
+            putString(key, event.optString(key))
+          }
+          putString("mode", "audio")
+        }
+        promise.resolve(map)
+        return
+      }
       val intent = MainActivity.consumePendingIncomingCallIntent()
       val callId = intent?.getStringExtra("call_id").orEmpty()
       val callerId = intent?.getStringExtra("caller_id").orEmpty()
@@ -166,6 +177,15 @@ class GhostelCallNotificationModule(
       promise.resolve(map)
     } catch (e: Exception) {
       promise.reject("ghostel_call_notification_initial_failed", e)
+    }
+  }
+
+  @ReactMethod
+  fun acknowledgeIncomingCall(eventId: String, promise: Promise) {
+    try {
+      promise.resolve(GhostelNativeActionJournal.acknowledge(reactContext, eventId))
+    } catch (e: Exception) {
+      promise.reject("ghostel_call_action_ack_failed", e)
     }
   }
 
