@@ -1,0 +1,33 @@
+name: Native call lifecycle checks
+on:
+  pull_request:
+    paths:
+      - 'frontend/android/app/src/main/java/app/ghostel/**'
+      - 'frontend/src/callControlAction.ts'
+      - 'frontend/src/fcmBackground.ts'
+      - 'frontend/tests/native-call*'
+      - '.github/workflows/native-call-lifecycle-check.yml'
+permissions:
+  contents: read
+concurrency:
+  group: native-call-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  transport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --experimental-strip-types --test frontend/tests/native-call-stage3.test.mjs
+  lease:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          kotlinc -version
+          kotlinc frontend/android/app/src/main/java/app/ghostel/GhostelCallLifecycle.kt frontend/tests/native-call-lifecycle.kt -include-runtime -d "$RUNNER_TEMP/call-lifecycle.jar"
+          java -jar "$RUNNER_TEMP/call-lifecycle.jar"
