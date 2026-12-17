@@ -5,10 +5,23 @@ on:
       - 'crypto/ghostel-mls-native/**'
       - 'crypto/ghostel-mls/**'
       - '.github/workflows/native-mls-check.yml'
+      - 'frontend/src/mls/**'
+      - 'frontend/config/native-mls.cjs'
+      - 'frontend/tests/native-mls.test.mjs'
+      - 'frontend/app.config.js'
+      - 'scripts/stage-native-mls-module.cjs'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  transport:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --experimental-strip-types --test frontend/tests/native-mls.test.mjs
   ffi:
     runs-on: ubuntu-latest
     steps:
