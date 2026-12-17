@@ -5,6 +5,7 @@ const path = require('path');
 module.exports = ({ config }) => {
   const staging = process.env.APP_VARIANT === 'staging';
   config = require('./config/staging.cjs').stagingConfig(config);
+  config = require('./config/native-mls.cjs').nativeMLSConfig(config);
   // Use the existing opaque brand asset for the App Store icon on iOS.
   config = {
     ...config,
