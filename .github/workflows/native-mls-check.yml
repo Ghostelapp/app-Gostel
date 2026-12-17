@@ -11,10 +11,14 @@ on:
       - 'frontend/app.config.js'
       - 'scripts/stage-native-mls-module.cjs'
   workflow_dispatch:
+concurrency:
+  group: native-mls-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   transport:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,6 +27,7 @@ jobs:
           node-version: '24'
       - run: node --experimental-strip-types --test frontend/tests/native-mls.test.mjs
   ffi:
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
