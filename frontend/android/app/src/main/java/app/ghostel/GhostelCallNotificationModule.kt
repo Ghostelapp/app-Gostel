@@ -14,7 +14,6 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
-import androidx.core.content.ContextCompat
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -33,7 +32,7 @@ class GhostelCallNotificationModule(
       val callId = data.getStringOrEmpty("call_id")
       val callerName = data.getStringOrEmpty("caller_name")
         .ifBlank { data.getStringOrEmpty("sender_name").ifBlank { "ghostel.app" } }
-      if (callId.isBlank()) {
+      if (callId.isBlank() || GhostelActiveCallService.suppressIncoming(callId)) {
         promise.resolve(false)
         return
       }
@@ -118,6 +117,11 @@ class GhostelCallNotificationModule(
 
       nm.notify(notificationId(callId), notification)
       Log.i(TAG, "ANDROID_FULLSCREEN_CALL_NOTIFICATION_SHOWN channel=$CHANNEL_ID callId=$callId")
+      if (GhostelActiveCallService.suppressIncoming(callId)) {
+        nm.cancel(notificationId(callId))
+        promise.resolve(false)
+        return
+      }
       openActivityIfLockedOrScreenOff(intent)
       promise.resolve(true)
     } catch (e: Exception) {
@@ -186,32 +190,16 @@ class GhostelCallNotificationModule(
 
   @ReactMethod
   fun startActiveCall(callId: String, peerName: String, promise: Promise) {
-    try {
-      val intent = Intent(reactContext, GhostelActiveCallService::class.java).apply {
-        putExtra(GhostelActiveCallService.EXTRA_CALL_ID, callId)
-        putExtra(GhostelActiveCallService.EXTRA_PEER_NAME, peerName)
-      }
-      GhostelActiveCallService.requestedCallId = callId
-      ContextCompat.startForegroundService(reactContext, intent)
-      promise.resolve(true)
-    } catch (e: Exception) {
-      if (GhostelActiveCallService.requestedCallId == callId) GhostelActiveCallService.requestedCallId = null
-      promise.reject("ghostel_active_call_start_failed", e)
+    // Resolve only after startForeground succeeds; queued starts are not success.
+    GhostelActiveCallService.startForCall(reactContext, callId, peerName) { ok ->
+      promise.resolve(ok)
     }
   }
 
   @ReactMethod
   fun stopActiveCall(callId: String, promise: Promise) {
-    try {
-      if (GhostelActiveCallService.requestedCallId != callId) {
-        promise.resolve(false)
-        return
-      }
-      GhostelActiveCallService.requestedCallId = null
-      reactContext.stopService(Intent(reactContext, GhostelActiveCallService::class.java))
-      promise.resolve(true)
-    } catch (e: Exception) {
-      promise.reject("ghostel_active_call_stop_failed", e)
+    GhostelActiveCallService.stopForCall(reactContext, callId) { ok ->
+      promise.resolve(ok)
     }
   }
 
