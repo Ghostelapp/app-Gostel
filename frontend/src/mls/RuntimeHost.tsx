@@ -1,13 +1,35 @@
 import React, { useEffect, useRef } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
+import Constants from 'expo-constants';
+import { requireOptionalNativeModule } from 'expo';
 import { WebView } from 'react-native-webview';
 import { MLS_RUNTIME_SCRIPT } from './runtime.generated';
-import { setMLSTransport } from './runtime';
+import { installMLSTransport, setMLSTransport } from './runtime';
+import { createNativeTransport, selectMLSMode, type NativeMLSModule } from './nativeTransport';
 
 // All code and WASM are bundled with the application. This document has no
 // navigation, network access, local-file access or third-party JavaScript.
 const html = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; connect-src 'none'; img-src 'none'; style-src 'none'"><script>${MLS_RUNTIME_SCRIPT.replace(/<\/script/gi, '<\\/script')}</script>`;
 export default function RuntimeHost() {
+  const mode = selectMLSMode(process.env.EXPO_PUBLIC_GHOSTEL_NATIVE_MLS === '1', Constants.expoConfig?.extra, Platform.OS);
+  return mode === 'wasm' ? <WasmHost /> : <ExperimentalNativeHost enabled={mode === 'native'} />;
+}
+
+function ExperimentalNativeHost({ enabled }: { enabled: boolean }) {
+  useEffect(() => {
+    let module: NativeMLSModule | null = null;
+    if (enabled) {
+      try { module = requireOptionalNativeModule('GhostelMlsExperimental') as NativeMLSModule | null; }
+      catch { /* Missing binary: fail closed; never mount the WebView. */ }
+    }
+    const native = createNativeTransport(module);
+    const uninstall = installMLSTransport(native.invoke);
+    return () => { native.close(); uninstall(); };
+  }, [enabled]);
+  return null;
+}
+
+function WasmHost() {
   const ref = useRef<WebView>(null);
   const pending = useRef(new Map<number, { resolve: (s: string) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout>; chunks?: Map<number, string>; total?: number }>());
   const sequence = useRef(0);
