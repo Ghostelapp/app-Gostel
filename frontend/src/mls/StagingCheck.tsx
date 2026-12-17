@@ -1,10 +1,11 @@
 // Explicit diagnostic route for staging builds only. Uses synthetic identities,
-// the real WASM transport and the platform vault; never logs keys or user data.
+// the selected MLS transport and the platform vault; never logs keys or user data.
 import React, { useEffect, useState } from 'react';
 import { Platform, ScrollView, Text } from 'react-native';
 import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
 import { invokeMLS } from './runtime';
+import { selectMLSMode } from './nativeTransport';
 import { withVault } from './vault';
 import { b64 } from './encoding';
 import { recordStagingCheck } from './stagingDiagnostics';
@@ -54,7 +55,7 @@ async function check() {
   const message = await command(users[0], { op: 'encrypt', conversation, body, roster });
   const received = await command(users[1], { op: 'receive', conversation, message, roster });
   if (received.body !== body) throw new Error('Native MLS exchange mismatch');
-  return { status: 'PASS', platform: Platform.OS, persistedRuns: Math.min(alice.runs, bob.runs), bytes: body.length };
+  return { status: 'PASS', platform: Platform.OS, engine: selectMLSMode(process.env.EXPO_PUBLIC_GHOSTEL_NATIVE_MLS === '1', Constants.expoConfig?.extra, Platform.OS), persistedRuns: Math.min(alice.runs, bob.runs), bytes: body.length };
 }
 export default function StagingMLSCheck({ hidden = false }: { hidden?: boolean } = {}) {
   const [result, setResult] = useState('Running native MLS/storage check…');
