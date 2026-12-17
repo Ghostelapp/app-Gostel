@@ -181,6 +181,15 @@ class GhostelCallNotificationModule(
   }
 
   @ReactMethod
+  fun isIncomingCallActionPending(eventId: String, promise: Promise) {
+    try {
+      promise.resolve(GhostelNativeActionJournal.contains(reactContext, eventId))
+    } catch (e: Exception) {
+      promise.reject("ghostel_call_action_check_failed", e)
+    }
+  }
+
+  @ReactMethod
   fun acknowledgeIncomingCall(eventId: String, promise: Promise) {
     try {
       promise.resolve(GhostelNativeActionJournal.acknowledge(reactContext, eventId))

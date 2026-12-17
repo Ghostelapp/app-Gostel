@@ -3,6 +3,7 @@ import { NativeModules, Platform } from 'react-native';
 type NativeCallNotification = {
   showIncomingCall?: (data: Record<string, string>) => Promise<boolean>;
   cancelIncomingCall?: (callId: string) => Promise<boolean>;
+  isIncomingCallActionPending?: (eventId: string) => Promise<boolean>;
   acknowledgeIncomingCall?: (eventId: string) => Promise<boolean>;
   consumeInitialIncomingCall?: () => Promise<Record<string, string> | null>;
   getCapabilities?: () => Promise<AndroidCallCapabilities>;
@@ -88,4 +89,11 @@ export async function acknowledgeNativeIncomingCall(eventId: string): Promise<vo
   const mod = getModule();
   if (!eventId || !mod?.acknowledgeIncomingCall) return;
   if (!await mod.acknowledgeIncomingCall(eventId)) throw new Error('Native action acknowledgement failed');
+}
+
+/** Old binaries have no lease-check API; journal builds expose exact event presence. */
+export async function isNativeIncomingCallPending(eventId: string): Promise<boolean> {
+  const mod = getModule();
+  if (!eventId) return false;
+  return mod?.isIncomingCallActionPending ? Boolean(await mod.isIncomingCallActionPending(eventId)) : true;
 }

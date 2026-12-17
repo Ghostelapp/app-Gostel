@@ -4,7 +4,8 @@ import { usePathname, useRouter } from 'expo-router';
 import { useAuth } from './auth';
 import { api, formatApiErrorDetail } from './api';
 import { useWebSocket } from './ws';
-import { CallSignalQueue } from './callSignalQueue';
+import { CallSignalQueue, CallSignalQueueOverflow } from './callSignalQueue';
+import { CallPeerNegotiator } from './callPeerNegotiator';
 import { waitForWebRtcAudioSession } from './webrtcAudioSession';
 import { getInCallManager } from './incall';
 import {
@@ -216,6 +217,7 @@ export function useCallEngine(params: CallSessionParams) {
   // ---------- refs ----------
   const mutedRef = useRef(false);
   const pcRef = useRef<any>(null);
+  const negotiatorRef = useRef<CallPeerNegotiator | null>(null);
   const localStreamRef = useRef<any>(null);
   const remoteStreamRef = useRef<any>(null);
   const remoteAudioElRef = useRef<any>(null); // web only
@@ -558,6 +560,9 @@ export function useCallEngine(params: CallSessionParams) {
   // ---------------------------------------------------------------------------
   const cleanup = useCallback(async () => {
     clearTimers();
+    signalQueueRef.current.close();
+    pendingIceRef.current = [];
+    pendingSignalMessagesRef.current = [];
     stopRingback();
     connectedRef.current = false;
     try {
@@ -572,9 +577,11 @@ export function useCallEngine(params: CallSessionParams) {
     setRemoteStreamUrl(null);
     if (pcRef.current) {
       try {
-        pcRef.current.close();
+        if (negotiatorRef.current) negotiatorRef.current.close();
+        else pcRef.current.close();
       } catch {}
       pcRef.current = null;
+      negotiatorRef.current = null;
     }
     if (remoteAudioElRef.current && Platform.OS === 'web') {
       try {
@@ -888,10 +895,10 @@ export function useCallEngine(params: CallSessionParams) {
           reason,
           platform: Platform.OS,
         });
-        const existingOffer = pc.signalingState === 'have-local-offer' ? pc.localDescription : null;
-        const offer = existingOffer || await pc.createOffer({ offerToReceiveAudio: true });
-        if (endedRef.current) return false;
-        if (!existingOffer) await pc.setLocalDescription(offer);
+        const negotiator = negotiatorRef.current;
+        if (!negotiator) throw new Error('Call peer unavailable');
+        const offer = await negotiator.local('offer');
+        if (endedRef.current || pcRef.current !== pc) return false;
         logCallEvent('WEBRTC_LOCAL_DESCRIPTION_SET', {
           callId: id,
           descriptionType: 'offer',
@@ -910,6 +917,7 @@ export function useCallEngine(params: CallSessionParams) {
         offerSentRef.current = false;
         setErrMsg(`Offer failed: ${e?.message || e}`);
         const canRetry =
+          negotiatorRef.current?.state !== 'closed' &&
           peerReadyRef.current &&
           offerRetryCountRef.current < OFFER_RETRY_MAX &&
           !endedRef.current &&
@@ -982,7 +990,7 @@ export function useCallEngine(params: CallSessionParams) {
   const attemptIceRestart = useCallback(async (): Promise<boolean> => {
     const pc = pcRef.current;
     const peerId = peerIdRef.current;
-    if (!isCaller || restartAttemptedRef.current || !pc || !peerId || pc.signalingState !== 'stable') return false;
+    if (!isCaller || restartAttemptedRef.current || !pc || !peerId || negotiatorRef.current?.state !== 'stable') return false;
     restartAttemptedRef.current = true;
     remoteSetRef.current = false;
     pendingIceRef.current = [];
@@ -995,12 +1003,10 @@ export function useCallEngine(params: CallSessionParams) {
     }).catch(() => {});
     setErrMsg('Reconnecting…');
     try {
-      pc.restartIce?.();
-      const offer = await pc.createOffer({
-        offerToReceiveAudio: true,
-        iceRestart: true,
-      });
-      await pc.setLocalDescription(offer);
+      const negotiator = negotiatorRef.current;
+      if (!negotiator) return false;
+      const offer = await negotiator.local('offer', true);
+      if (endedRef.current || pcRef.current !== pc) return false;
       logCallEvent('WEBRTC_LOCAL_DESCRIPTION_SET', {
         callId: id,
         descriptionType: 'offer',
@@ -1091,7 +1097,7 @@ export function useCallEngine(params: CallSessionParams) {
 
       // remote track → attach
       const handleRemoteStream = (remoteStream: any) => {
-        if (!remoteStream) return;
+        if (!remoteStream || endedRef.current || pcRef.current !== pc) return;
         attachRemoteStream(remoteStream);
         markConnected();
       };
@@ -1107,7 +1113,7 @@ export function useCallEngine(params: CallSessionParams) {
       };
       // ICE candidates → relay to peer
       pc.onicecandidate = (e: any) => {
-        if (e?.candidate && peerIdRef.current) {
+        if (!endedRef.current && pcRef.current === pc && e?.candidate && peerIdRef.current) {
           const candidateText = String(e.candidate?.candidate || e.candidate || '');
           const type = bumpCandidateCount(localCandidateTypeCountsRef, e.candidate);
           if (type === 'relay' || candidateText.includes(' typ relay ')) {
@@ -1131,6 +1137,7 @@ export function useCallEngine(params: CallSessionParams) {
         }
       };
       pc.onicegatheringstatechange = () => {
+        if (endedRef.current || pcRef.current !== pc) return;
         logCallEvent('WEBRTC_ICE_GATHERING_STATE', {
           callId: id,
           state: String(pc.iceGatheringState || ''),
@@ -1146,6 +1153,7 @@ export function useCallEngine(params: CallSessionParams) {
       };
       // Connection state
       pc.oniceconnectionstatechange = () => {
+        if (endedRef.current || pcRef.current !== pc) return;
         const st = pc.iceConnectionState;
         lastIceStateRef.current = String(st || 'unknown');
         logCallEvent('WEBRTC_ICE_CONNECTION_STATE', {
@@ -1173,6 +1181,7 @@ export function useCallEngine(params: CallSessionParams) {
         }
       };
       pc.onconnectionstatechange = () => {
+        if (endedRef.current || pcRef.current !== pc) return;
         lastConnectionStateRef.current = String(pc.connectionState || 'unknown');
         logCallEvent('WEBRTC_CONNECTION_STATE', {
           callId: id,
@@ -1199,6 +1208,7 @@ export function useCallEngine(params: CallSessionParams) {
         }
       };
       pc.onsignalingstatechange = () => {
+        if (endedRef.current || pcRef.current !== pc) return;
         logCallEvent('WEBRTC_SIGNALING_STATE', {
           callId: id,
           state: String(pc.signalingState || ''),
@@ -1208,18 +1218,16 @@ export function useCallEngine(params: CallSessionParams) {
       // react-native-webrtc uses Unified Plan on iOS and Android. addTrack
       // keeps the SDP shape identical across platforms; addStream is only a
       // compatibility fallback for an older native runtime.
-      if (stream) {
-        try {
-          stream.getTracks().forEach((t: any) => {
-            pc.addTrack(t, stream);
-            logCallEvent('WEBRTC_LOCAL_AUDIO_TRACK_ADDED', { callId: id, trackId: t.id });
-          });
-        } catch {
-          try {
-            pc.addStream?.(stream);
-            logCallEvent('WEBRTC_LOCAL_AUDIO_TRACK_ADDED', { callId: id });
-          } catch {}
+      try {
+        const tracks = stream?.getAudioTracks?.().filter((track: any) => track.readyState !== 'ended') || [];
+        if (!tracks.length) throw new Error('Microphone track unavailable');
+        for (const track of tracks) {
+          pc.addTrack(track, stream);
+          logCallEvent('WEBRTC_LOCAL_AUDIO_TRACK_ADDED', { callId: id, trackId: track.id });
         }
+      } catch {
+        pc.close();
+        return null;
       }
       return pc;
     },
@@ -1235,7 +1243,8 @@ export function useCallEngine(params: CallSessionParams) {
   );
 
   const drainPendingIce = useCallback(async () => {
-    if (!pcRef.current) return;
+    const negotiator = negotiatorRef.current;
+    if (!negotiator || endedRef.current) return;
     const queue = pendingIceRef.current;
     pendingIceRef.current = [];
     for (const c of queue) {
@@ -1254,7 +1263,8 @@ export function useCallEngine(params: CallSessionParams) {
           iceType: type,
           platform: Platform.OS,
         });
-        await pcRef.current.addIceCandidate(c);
+        if (endedRef.current || negotiatorRef.current !== negotiator) return;
+        await negotiator.ice(c);
       } catch {
         /* ignore individual errors */
       }
@@ -1273,6 +1283,7 @@ export function useCallEngine(params: CallSessionParams) {
       if (sender && peerIdRef.current && sender !== peerIdRef.current &&
           msg.type !== 'call:ended') return;
       const pc = pcRef.current;
+      const negotiator = negotiatorRef.current;
       const isPeerSignal =
         msg.type === 'call:offer' ||
         msg.type === 'call:answer' ||
@@ -1282,7 +1293,7 @@ export function useCallEngine(params: CallSessionParams) {
       // E2EE keys, microphone access or the PeerConnection. Dropping any of
       // them leaves both peers stuck on "Connecting", so replay them once the
       // bootstrap is complete.
-      if (isPeerSignal && (!pc || !peerPublicKeyRef.current)) {
+      if (isPeerSignal && (!pc || !negotiator || !peerPublicKeyRef.current)) {
         logCallEvent('SIGNAL_QUEUED_PENDING_BOOTSTRAP', {
           callId: id,
           signalType: msg.type,
@@ -1292,6 +1303,7 @@ export function useCallEngine(params: CallSessionParams) {
         });
         const signalId = String(msg.signal_id || '');
         if (!signalId || !pendingSignalMessagesRef.current.some(item => item.signal_id === signalId)) {
+          if (pendingSignalMessagesRef.current.length >= 256) { void endCall('Call signaling queue full'); return false; }
           pendingSignalMessagesRef.current.push(msg);
         }
         return false;
@@ -1340,7 +1352,7 @@ export function useCallEngine(params: CallSessionParams) {
       if (msg.type === 'call:offer' && !isCaller) {
         const from = msg.from;
         if (from && !peerIdRef.current) peerIdRef.current = from;
-        if (!pc) return; // PC not ready — caller will give up on no-answer timeout
+        if (!pc || !negotiator) return; // PC not ready — caller will give up on no-answer timeout
 
         // Keep the connection deadline until ICE actually connects.
         let answerStage = 'decrypt_offer';
@@ -1356,7 +1368,7 @@ export function useCallEngine(params: CallSessionParams) {
           }
           setStatus('connecting');
           answerStage = 'set_remote_description';
-          await pc.setRemoteDescription({ type: 'offer', sdp: String(signal.sdp) });
+          await negotiator.remote({ type: 'offer', sdp: String(signal.sdp) });
           if (endedRef.current) return;
           logCallEvent('WEBRTC_REMOTE_DESCRIPTION_SET', {
             callId: id,
@@ -1370,14 +1382,13 @@ export function useCallEngine(params: CallSessionParams) {
           remoteSetRef.current = true;
           await drainPendingIce();
           answerStage = 'create_answer';
-          const answer = await pc.createAnswer();
-          if (endedRef.current) return;
+          const answer = await negotiator.local('answer');
+          if (endedRef.current || pcRef.current !== pc) return;
           logCallEvent('WEBRTC_ANSWER_CREATED', {
             callId: id,
             platform: Platform.OS,
           });
-          answerStage = 'set_local_description';
-          await pc.setLocalDescription(answer);
+          answerStage = 'local_description_committed';
           logCallEvent('WEBRTC_LOCAL_DESCRIPTION_SET', {
             callId: id,
             descriptionType: 'answer',
@@ -1415,12 +1426,13 @@ export function useCallEngine(params: CallSessionParams) {
       // ----- Caller side: callee's SDP answer arrived -----
       if (msg.type === 'call:answer' && isCaller) {
         try {
-          if (!pc) return;
+          if (!pc || !negotiator) return;
           const signal = await decryptPeerSignal(msg);
           if (endedRef.current) return;
           if (!signal?.sdp) return false;
-          if (pc.signalingState !== 'have-local-offer') return;
-          await pc.setRemoteDescription({ type: 'answer', sdp: String(signal.sdp) });
+          if (negotiator.state !== 'have-local-offer') return;
+          await negotiator.remote({ type: 'answer', sdp: String(signal.sdp) });
+          if (endedRef.current || pcRef.current !== pc) return;
           logCallEvent('WEBRTC_REMOTE_DESCRIPTION_SET', {
             callId: id,
             descriptionType: 'answer',
@@ -1433,7 +1445,8 @@ export function useCallEngine(params: CallSessionParams) {
           remoteSetRef.current = true;
           await drainPendingIce();
         } catch (e: any) {
-          setErrMsg(`SetRemote failed: ${e?.message || e}`);
+          if (negotiator?.state === 'closed') void endCall('Remote description failed');
+          else setErrMsg(`SetRemote failed: ${e?.message || e}`);
           return false;
         }
         return;
@@ -1441,28 +1454,29 @@ export function useCallEngine(params: CallSessionParams) {
 
       // ----- Both: ICE candidates from peer -----
       if (msg.type === 'call:ice') {
-        if (!pc) return;
+        if (!pc || !negotiator) return;
         const signal = await decryptPeerSignal(msg);
-        if (!signal?.candidate) return false;
-        const type = bumpCandidateCount(remoteCandidateTypeCountsRef, signal.candidate);
-        if (type === 'relay') {
-          relayCandidateRef.current = true;
-          logCallEvent('WEBRTC_TURN_RELAY_USED', {
-            callId: id,
-            direction: 'remote',
-            platform: Platform.OS,
-          });
-        }
-        logCallEvent('WEBRTC_ICE_CANDIDATE_RECEIVED', {
-          callId: id,
-          iceType: type,
-          platform: Platform.OS,
-        });
+        if (endedRef.current || pcRef.current !== pc || !signal?.candidate) return false;
         if (!remoteSetRef.current) {
+          if (pendingIceRef.current.length >= 256) { void endCall('ICE queue full'); return false; }
           pendingIceRef.current.push(signal.candidate);
         } else {
+          const type = bumpCandidateCount(remoteCandidateTypeCountsRef, signal.candidate);
+          if (type === 'relay') {
+            relayCandidateRef.current = true;
+            logCallEvent('WEBRTC_TURN_RELAY_USED', {
+              callId: id,
+              direction: 'remote',
+              platform: Platform.OS,
+            });
+          }
+          logCallEvent('WEBRTC_ICE_CANDIDATE_RECEIVED', {
+            callId: id,
+            iceType: type,
+            platform: Platform.OS,
+          });
           try {
-            await pc.addIceCandidate(signal.candidate);
+            await negotiator.ice(signal.candidate);
           } catch {
             return false;
           }
@@ -1536,13 +1550,26 @@ export function useCallEngine(params: CallSessionParams) {
 
   const onWs = useCallback((msg: any) => {
     if ((msg?.call_id || msg?.callId || msg?.data?.call_id) !== id || endedRef.current) return Promise.resolve();
+    const terminal = ['call:end','call:reject','call:cancel','call:declined','call:cancelled',
+      'call:timeout','call:failed','call:ended'].includes(msg?.type);
+    // Validated terminal controls must not wait behind network retries or SDP.
+    // handleSignal retains the existing call-ID and participant checks.
+    if (terminal) return handleSignal(msg).then(() => {}).catch(() => {});
     const signalId = String(msg?.signal_id || '');
     return signalQueueRef.current.enqueue(signalId, async () => {
       const handled = await handleSignal(msg);
-      if (signalId && handled !== false) processedSignalIdsRef.current.add(signalId);
+      if (signalId && handled !== false && !endedRef.current) {
+        processedSignalIdsRef.current.add(signalId);
+        if (processedSignalIdsRef.current.size > 2048) {
+          const oldest = processedSignalIdsRef.current.values().next().value;
+          if (oldest) processedSignalIdsRef.current.delete(oldest);
+        }
+      }
       return handled;
-    }).catch(() => {});
-  }, [handleSignal, id]);
+    }).catch(error => {
+      if (error instanceof CallSignalQueueOverflow && !endedRef.current) void endCall('Call signaling queue full');
+    });
+  }, [handleSignal, id, endCall]);
 
   const { send } = useWebSocket(onWs, !!user && status !== 'ended');
   wsSendRef.current = send;
@@ -1931,6 +1958,7 @@ export function useCallEngine(params: CallSessionParams) {
         return;
       }
       pcRef.current = pc;
+      negotiatorRef.current = new CallPeerNegotiator(pc, Platform.OS !== 'web');
       reportCallDiag('peer_setup_ready').catch(() => {});
 
       const pendingSignals = pendingSignalMessagesRef.current;
@@ -2096,4 +2124,5 @@ export function useCallEngine(params: CallSessionParams) {
 }
 
 export type CallEngineSnapshot = ReturnType<typeof useCallEngine>;
+
 

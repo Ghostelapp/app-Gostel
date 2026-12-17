@@ -11,6 +11,8 @@ function harness(initialEvents = []) {
   const events = new Map();
   const requests = [];
   const routes = [];
+  const handoffs = [];
+  const ends = [];
   const reports = [];
   const audio = [];
   const timers = [];
@@ -18,6 +20,7 @@ function harness(initialEvents = []) {
     getItem: async key => values.get(key) ?? null,
     setItem: async (key, value) => { values.set(key, value); },
     removeItem: async key => { values.delete(key); },
+    getAllKeys: async () => [...values.keys()],
   };
   const native = {
     setup: async () => {},
@@ -62,7 +65,11 @@ function harness(initialEvents = []) {
     return module.exports;
   }
   const settle = async () => { for (let i = 0; i < 100; i++) await Promise.resolve(); };
-  return { load, values, events, requests, routes, reports, audio, api, appState, settle, timers };
+  const bind = keep => keep.bindCallKeepBridge({
+    startAnswer: async callId => { handoffs.push(callId); return 'started'; },
+    endCall: async callId => { ends.push(callId); return 'started'; },
+  });
+  return { load, values, events, requests, routes, handoffs, ends, bind, reports, audio, api, appState, settle, timers };
 }
 const id = '11111111-1111-4111-8111-111111111111';
 const info = { callId: id, conversationId: 'chat', callerId: 'peer', callerName: 'Peer' };
@@ -103,27 +110,30 @@ test('CallKit audio activation never answers a ringing call', async () => {
   assert.equal(h.requests.filter(url => url.endsWith('/accept')).length, 0);
 });
 
-test('background answer routes media without unlocking, duplicate answer signals once', async () => {
+test('background answer hands off media without unlocking, duplicate answer is idempotent', async () => {
   const h = harness(); const keep = h.load('./callkeep');
-  keep.bindCallKeepBridge({ router: { replace: href => h.routes.push(href) }, wsSend() {} });
+  h.bind(keep);
   await keep.hydrateIncomingCallNative(info); await keep.setupCallKeep();
   h.events.get('answerCall')({ callUUID: id });
   h.events.get('answerCall')({ callUUID: id });
   await h.settle();
-  assert.equal(h.routes.length, 1);
-  assert.equal(h.requests.filter(url => url.endsWith('/accept')).length, 1);
+  assert.deepEqual(h.handoffs, [id]);
+  assert.equal(h.routes.length, 0);
+  assert.equal(h.requests.filter(url => url.endsWith('/accept')).length, 0);
   assert.equal(h.audio.length, 0);
 });
 
 test('hangup immediately after answer and unlock is honored once', async () => {
   const h = harness(); const keep = h.load('./callkeep'); const actions = [];
   keep.subscribeToCallKeepActions(action => actions.push(action));
+  h.bind(keep);
   await keep.hydrateIncomingCallNative(info); await keep.setupCallKeep();
   h.events.get('answerCall')({ callUUID: id }); await h.settle();
   h.appState.currentState = 'active';
   h.events.get('endCall')({ callUUID: id });
   h.events.get('endCall')({ callUUID: id }); await h.settle();
-  assert.equal(h.requests.filter(url => url.endsWith('/end')).length, 1);
+  assert.deepEqual(h.ends, [id]);
+  assert.equal(h.requests.filter(url => url.endsWith('/end')).length, 0);
   assert.equal(h.requests.filter(url => url.endsWith('/decline')).length, 0);
   assert.equal(h.values.has('ghostel_pending_answered_call_v1'), false);
   assert.ok(actions.some(action => action.action === 'end'));
@@ -144,9 +154,11 @@ test('cold-start answer/end events replay in order and cannot reopen ended call'
     { name: 'RNCallKeepPerformAnswerCallAction', data: { callUUID: id } },
   ]);
   const keep = h.load('./callkeep');
+  h.bind(keep);
   await keep.hydrateIncomingCallNative(info); await keep.setupCallKeep(); await h.settle();
-  assert.equal(h.requests.filter(url => url.endsWith('/accept')).length, 1);
-  assert.equal(h.requests.filter(url => url.endsWith('/end')).length, 1);
+  assert.deepEqual(h.handoffs, []);
+  assert.deepEqual(h.ends, [id]);
+  assert.equal(h.requests.length, 0);
   assert.equal(h.values.has('ghostel_pending_answered_call_v1'), false);
 });
 
@@ -224,35 +236,36 @@ test('audio setup waits for a real native activation and survives interruption',
   assert.equal(deactivates, 1);
 });
 
-test('a delayed answer-route retry cannot replace an already mounted call screen', async () => {
+test('a delayed answer retry cannot create a second handoff after media starts', async () => {
   const h = harness(); const keep = h.load('./callkeep');
-  const router = { replace: href => h.routes.push(href) };
-  keep.bindCallKeepBridge({ router, wsSend() {} });
+  h.bind(keep);
   await keep.hydrateIncomingCallNative(info); await keep.setupCallKeep();
   h.events.get('answerCall')({ callUUID: id }); await h.settle();
-  assert.equal(h.routes.length, 1);
-  let completeLookup;
-  h.api.get = () => new Promise(resolve => { completeLookup = resolve; });
-  keep.bindCallKeepBridge({ router, wsSend() {} }); await h.settle();
-  assert.equal(typeof completeLookup, 'function');
+  assert.deepEqual(h.handoffs, [id]);
   const unmount = keep.registerMountedCallScreen(id);
-  completeLookup({ data: { status: 'answered' } }); await h.settle();
-  assert.equal(h.routes.length, 1);
+  h.bind(keep);
+  for (const timer of h.timers) timer();
+  await h.settle();
+  assert.deepEqual(h.handoffs, [id]);
+  assert.equal(h.routes.length, 0);
   unmount();
 });
 
-test('an in-flight route lookup cannot reopen a call terminated while it was pending', async () => {
-  const h = harness(); const keep = h.load('./callkeep');
-  const router = { replace: href => h.routes.push(href) };
-  keep.bindCallKeepBridge({ router, wsSend() {} });
-  await keep.hydrateIncomingCallNative(info); await keep.setupCallKeep();
-  h.events.get('answerCall')({ callUUID: id }); await h.settle();
+test('an in-flight status lookup cannot reopen a call terminated while it was pending', async () => {
+  const h = harness(); const handoff = h.load('./nativeCallHandoff');
   let completeLookup;
-  h.api.get = () => new Promise(resolve => { completeLookup = resolve; });
-  keep.bindCallKeepBridge({ router, wsSend() {} }); await h.settle();
+  const pending = handoff.handoffNativeAnswer(id, 'callee', {
+    status: () => new Promise(resolve => { completeLookup = resolve; }),
+    isCurrent: () => true,
+    isTerminal: async callId => !!await h.load('./callState').getCachedTerminatedCallStatus(callId),
+    start: async () => { h.handoffs.push(id); return true; },
+  });
+  await h.settle();
+  assert.equal(typeof completeLookup, 'function');
   await h.load('./callState').cacheTerminatedCallId(id, 'ENDED');
-  completeLookup({ data: { status: 'answered' } }); await h.settle();
-  assert.equal(h.routes.length, 1);
+  completeLookup({ id, status: 'answered', caller_id: 'peer', member_ids: ['peer','callee'], direction: 'incoming', conversation_id: 'chat' });
+  assert.equal(await pending, 'discarded');
+  assert.deepEqual(h.handoffs, []);
 });
 
 test('stopping iOS ringback leaves the CallKit audio session active', () => {
@@ -281,7 +294,8 @@ test('stopping iOS ringback leaves the CallKit audio session active', () => {
 
 test('cold-start auth must finish before requesting the persistent engine', () => {
   const source = fs.readFileSync(path.resolve(__dirname, '../app/call/[id].tsx'), 'utf8');
-  assert.match(source, /if \(!loading && user\?\.id && typeof params\.id === 'string'\)/);
+  assert.match(source, /if \(!loading && \(!user\?\.id/);
+  assert.doesNotMatch(source, /\bstart\(|\bdial\(/);
   assert.match(source, /useCallEngineContext/);
   assert.doesNotMatch(source, /RTCPeerConnection|cleanup\(\)/);
   const provider = fs.readFileSync(path.resolve(__dirname, '../src/CallEngineProvider.tsx'), 'utf8');
@@ -379,3 +393,4 @@ test('native ringback never changes CallKit session activation, category or mode
   assert.match(source, /isEqualToString:callId.lowercaseString/);
   assert.match(source, /url.isFileURL/);
 });
+

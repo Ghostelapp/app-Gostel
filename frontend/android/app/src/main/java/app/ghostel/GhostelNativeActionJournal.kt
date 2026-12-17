@@ -57,6 +57,9 @@ internal object GhostelNativeActionJournal {
     return events.firstOrNull()
   }
 
+  @Synchronized fun contains(context: Context, eventId: String): Boolean =
+    read(context).any { it.optString("event_id") == eventId }
+
   @Synchronized fun acknowledge(context: Context, eventId: String): Boolean {
     val events = read(context)
     events.removeAll { it.optString("event_id") == eventId }

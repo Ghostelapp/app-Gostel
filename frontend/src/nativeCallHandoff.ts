@@ -22,6 +22,7 @@ export async function handoffNativeAnswer(id: string, account: string, deps: {
   status: (id: string) => Promise<unknown>;
   isCurrent: () => boolean;
   isTerminal: (id: string) => Promise<boolean>;
+  isActionCurrent?: () => Promise<boolean>;
   start: (params: NativeAnswerParams) => Promise<boolean>;
 }): Promise<HandoffResult> {
   if (!UUID.test(id)) return 'discarded';
@@ -32,6 +33,8 @@ export async function handoffNativeAnswer(id: string, account: string, deps: {
     if (!deps.isCurrent()) return 'retry';
     const params = resolveNativeAnswer(id, account, status);
     if (!params || await deps.isTerminal(id)) return 'discarded';
+    if (deps.isActionCurrent && !await deps.isActionCurrent()) return 'discarded';
+    if (await deps.isTerminal(id)) return 'discarded';
     if (!deps.isCurrent()) return 'retry';
     return await deps.start(params) ? 'started' : 'discarded';
   } catch (error: any) {
@@ -50,3 +53,4 @@ export function classifyNativeEnd(id: string, account: string, status: any, decl
   if (declineOnly && (!ringing || !incoming)) return null;
   return ringing ? (incoming ? 'decline' : 'cancel') : 'end';
 }
+

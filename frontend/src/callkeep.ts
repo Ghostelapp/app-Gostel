@@ -44,7 +44,7 @@ const ACTIVE_CALL_PREFIX = 'ghostel_active_call_v1:';
 const PENDING_ANSWERED_CALL_KEY = 'ghostel_pending_answered_call_v1';
 const PENDING_END_PREFIX = 'ghostel_pending_native_end_v1:';
 
-let startAnswer: ((id: string) => Promise<HandoffResult>) | null = null;
+let startAnswer: ((id: string, isActionCurrent?: () => Promise<boolean>) => Promise<HandoffResult>) | null = null;
 let bindingVersion = 0;
 let flushingAnswer = false;
 let flushEnd: ((id: string) => Promise<HandoffResult>) | null = null;
@@ -88,7 +88,7 @@ const callKeepOptions = {
 };
 
 export function bindCallKeepBridge(opts: {
-  startAnswer: (id: string) => Promise<HandoffResult>;
+  startAnswer: (id: string, isActionCurrent?: () => Promise<boolean>) => Promise<HandoffResult>;
   endCall: (id: string) => Promise<HandoffResult>;
 }): () => void {
   if (Platform.OS !== 'ios') return () => {};
@@ -192,6 +192,62 @@ function extractCallKeepUuid(event: any): string {
   );
 }
 
+type NativeJournalEvent = { call_id: string; event_id: string; action: 'answer' | 'end'; created_at: number };
+type NativeJournal = { ghostelPeekActions: () => Promise<NativeJournalEvent[]>; ghostelAckAction: (id: string) => Promise<boolean> };
+function nativeJournal(): NativeJournal | null {
+  try {
+    const mod = require('react-native').NativeModules?.RNCallKeep;
+    return mod?.ghostelPeekActions && mod?.ghostelAckAction ? mod : null;
+  } catch { return null; }
+}
+
+function journaledAction(event: any): boolean {
+  return !!nativeJournal() && (event?.data?.ghostelJournaled ?? event?.ghostelJournaled) === true;
+}
+
+async function acknowledgeJournalAction(journal: NativeJournal, id: string): Promise<void> {
+  if (!await journal.ghostelAckAction(id)) throw new Error('CallKit journal ACK failed');
+}
+
+// Stop local media and persist the backend end intent before acknowledging the
+// native event. A replacement event with another UUID survives the old ACK.
+async function drainNativeEnds(journal: NativeJournal): Promise<void> {
+  for (const event of await journal.ghostelPeekActions()) {
+    if (event.action !== 'end') continue;
+    await handleEndCall(event.call_id, { defer: true, fromInitialEvent: true, createdAt: event.created_at * 1000 });
+    await acknowledgeJournalAction(journal, event.event_id);
+  }
+}
+
+// Native answers remain in the native file until authenticated handoff.
+// Re-check the exact action after the backend lookup: an end may have won.
+async function drainNativeAnswers(journal: NativeJournal): Promise<void> {
+  const dispatch = startAnswer;
+  if (!dispatch) return;
+  for (const event of await journal.ghostelPeekActions()) {
+    if (dispatch !== startAnswer) return;
+    if (event.action !== 'answer') continue;
+    const id = normalizeCallId(event.call_id);
+    const isCurrent = async () => dispatch === startAnswer &&
+      (await journal.ghostelPeekActions()).some(item => item.event_id === event.event_id && item.action === 'answer');
+    if (!await isCurrent()) continue;
+    if (handledEnds.has(id) || await getCachedTerminatedCallStatus(id)) {
+      await acknowledgeJournalAction(journal, event.event_id);
+      continue;
+    }
+    const result = await dispatch(id, isCurrent);
+    if (dispatch !== startAnswer) return;
+    if (result === 'retry') continue;
+    const current = await isCurrent();
+    await acknowledgeJournalAction(journal, event.event_id);
+    if (result === 'started') {
+      answeredCalls.add(id);
+      handledAnswers.add(id);
+      logCallEvent('IOS_NATIVE_JOURNAL_HANDOFF', { callId: id });
+    } else if (current) endIncomingCallNative(id);
+  }
+}
+
 async function replayCallKeepEvent(event: any, defer = false): Promise<void> {
   const name = String(event?.name || event?.type || '');
   if (name.includes('DidActivateAudioSession')) { activateWebRtcAudioSession(); return; }
@@ -201,7 +257,7 @@ async function replayCallKeepEvent(event: any, defer = false): Promise<void> {
     await hydrateFromCallKeepDisplay(event?.data || event);
     return;
   }
-  if (!callUUID) return;
+  if (!callUUID || journaledAction(event)) return;
   if (name.includes('PerformAnswerCallAction') || name === 'answerCall') {
     await handleAnswerCall(callUUID, defer);
   } else if (name.includes('PerformEndCallAction') || name === 'endCall') {
@@ -256,10 +312,10 @@ async function flushPendingAnsweredCall(): Promise<void> {
   try {
     const raw = await AsyncStorage.getItem(PENDING_ANSWERED_CALL_KEY);
     if (!raw) return;
-    let pending: { callId?: string; createdAt?: number };
+    let pending: { callId?: string; createdAt?: number } | null;
     try { pending = JSON.parse(raw); } catch { await AsyncStorage.removeItem(PENDING_ANSWERED_CALL_KEY); return; }
-    const id = String(pending.callId || '');
-    const age = Date.now() - Number(pending.createdAt || 0);
+    const id = String(pending?.callId || '');
+    const age = Date.now() - Number(pending?.createdAt || 0);
     if (!id || age < 0 || age > ANSWER_ROUTE_MAX_AGE_MS || handledEnds.has(normalizeCallId(id))) {
       await clearPendingAnsweredCall(id);
       return;
@@ -350,6 +406,8 @@ async function hydrateFromCallKeepDisplay(event: any): Promise<void> {
 }
 
 async function flushPendingNativeActions(): Promise<void> {
+  const journal = nativeJournal();
+  if (journal) await drainNativeEnds(journal);
   const dispatch = flushEnd;
   if (dispatch) {
     const keys = (await AsyncStorage.getAllKeys()).filter(key => key.startsWith(PENDING_END_PREFIX));
@@ -363,12 +421,13 @@ async function flushPendingNativeActions(): Promise<void> {
       if (result !== 'retry') await AsyncStorage.removeItem(key);
     }
   }
+  if (journal) await drainNativeAnswers(journal);
   await flushPendingAnsweredCall();
 }
 
 async function handleEndCall(
   callUUID: string,
-  { fromInitialEvent = false, defer = false }: { fromInitialEvent?: boolean; defer?: boolean } = {},
+  { fromInitialEvent = false, defer = false, createdAt = Date.now() }: { fromInitialEvent?: boolean; defer?: boolean; createdAt?: number } = {},
 ): Promise<void> {
   const key = normalizeCallId(callUUID);
   if (!key || handledEnds.has(key)) return;
@@ -381,7 +440,7 @@ async function handleEndCall(
 
   // Write before clearing the pending answer or disconnecting local media.
   // The backend operation is replayed only after authentication is available.
-  await AsyncStorage.setItem(PENDING_END_PREFIX + key, String(Date.now()));
+  await AsyncStorage.setItem(PENDING_END_PREFIX + key, String(createdAt));
   handledEnds.add(key);
   await clearPendingAnsweredCall(key).catch(() => {});
   emitCallKeepAction({ callId: key, action: 'end' });
@@ -409,14 +468,16 @@ export async function setupCallKeep(): Promise<boolean> {
 
       RNCallKeep.addEventListener(
         'answerCall',
-        ({ callUUID }: { callUUID: string }) => {
-          enqueueNativeAction(() => handleAnswerCall(callUUID));
+        (event: { callUUID: string; ghostelJournaled?: boolean }) => {
+          if (journaledAction(event)) { enqueueNativeAction(flushPendingNativeActions); scheduleNativeActionRetries(); }
+          else enqueueNativeAction(() => handleAnswerCall(event.callUUID));
         },
       );
       RNCallKeep.addEventListener(
         'endCall',
-        ({ callUUID }: { callUUID: string }) => {
-          enqueueNativeAction(() => handleEndCall(callUUID));
+        (event: { callUUID: string; ghostelJournaled?: boolean }) => {
+          if (journaledAction(event)) { enqueueNativeAction(flushPendingNativeActions); scheduleNativeActionRetries(); }
+          else enqueueNativeAction(() => handleEndCall(event.callUUID));
         },
       );
       RNCallKeep.addEventListener('didDisplayIncomingCall', (event: any) => {
@@ -501,12 +562,13 @@ export async function setupCallKeep(): Promise<boolean> {
         const events = await RNCallKeep.getInitialEvents?.();
         await enqueueNativeAction(async () => {
           for (const event of Array.isArray(events) ? events : []) await replayCallKeepEvent(event, true);
-          RNCallKeep.clearInitialEvents?.();
           await flushPendingNativeActions();
+          RNCallKeep.clearInitialEvents?.();
         });
       } catch {
         /* live event listeners remain available */
       }
+      scheduleNativeActionRetries();
       return true;
     } catch (error) {
       console.warn('[callkeep] setup failed', error);
@@ -623,4 +685,5 @@ export async function setNativeCallSpeaker(callId: string, speaker: boolean): Pr
   if (!route) throw new Error('Audio route unavailable');
   await native.setAudioRoute(callId, route.name);
 }
+
 

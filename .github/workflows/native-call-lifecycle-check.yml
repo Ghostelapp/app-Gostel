@@ -4,6 +4,11 @@ on:
     paths:
       - 'frontend/android/app/src/main/java/app/ghostel/**'
       - 'frontend/src/callControlAction.ts'
+      - 'frontend/src/callPeerNegotiator.ts'
+      - 'frontend/src/callSignalQueue.ts'
+      - 'frontend/src/androidCallNotification.ts'
+      - 'frontend/scripts/patch-callkeep-ios.js'
+      - 'frontend/scripts/callkeep-action-journal*.m.txt'
       - 'frontend/src/nativeCallHandoff.ts'
       - 'frontend/src/CallEngineProvider.tsx'
       - 'frontend/src/IncomingCallProvider.tsx'
@@ -12,6 +17,7 @@ on:
       - 'frontend/app/**'
       - 'frontend/src/fcmBackground.ts'
       - 'frontend/tests/native-call*'
+      - 'frontend/tests/calls.test.cjs'
       - '.github/workflows/native-call-lifecycle-check.yml'
 permissions:
   contents: read
@@ -37,3 +43,17 @@ jobs:
           kotlinc -version
           kotlinc frontend/android/app/src/main/java/app/ghostel/GhostelCallLifecycle.kt frontend/tests/native-call-lifecycle.kt -include-runtime -d "$RUNNER_TEMP/call-lifecycle.jar"
           java -jar "$RUNNER_TEMP/call-lifecycle.jar"
+  legacy-client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+      - run: node scripts/patch-callkeep-ios.js
+      - run: npm run test:calls
