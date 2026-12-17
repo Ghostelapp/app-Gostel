@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { endIncomingCallNative, hydrateIncomingCallNative } from './callkeep';
 import { api } from './api';
+import { normalizeCallControlAction } from './callControlAction';
 import {
   cacheTerminatedCallId,
   clearActiveCallState,
@@ -29,7 +30,7 @@ export function shouldPreserveAcceptedCallControlState(
   // delivered to the caller and to other devices on the callee account. Ending
   // CallKit here can emit a native end action from a different JS runtime and
   // accidentally send /decline after the backend already accepted the call.
-  return String(action || '').toLowerCase() === 'accepted';
+  return normalizeCallControlAction(action) === 'accepted';
 }
 
 async function rememberVoipToken(token: unknown): Promise<void> {
@@ -45,7 +46,8 @@ async function handleVoipNotification(notification: any): Promise<void> {
   );
   if (notification?.type === 'call_control' || notification?.call_control_action) {
     if (!controlCallId) return;
-    const normalizedAction = controlAction.toLowerCase();
+    const normalizedAction = normalizeCallControlAction(controlAction || notification?.type);
+    if (!normalizedAction) return;
     const locallyAccepted =
       normalizedAction === 'accepted' && Boolean(await wasCallLocallyAccepted(controlCallId));
     const preserveAcceptedState = shouldPreserveAcceptedCallControlState(
