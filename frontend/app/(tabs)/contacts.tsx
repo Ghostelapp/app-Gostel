@@ -27,6 +27,7 @@ import {
   Phone,
 } from 'lucide-react-native';import Avatar from '../../src/Avatar';
 import { api, formatApiErrorDetail } from '../../src/api';
+import { useCallEngineContext } from '../../src/CallEngineProvider';
 import { theme } from '../../src/theme';
 import { useWebSocket } from '../../src/ws';
 import { useTranslation } from 'react-i18next';
@@ -57,6 +58,7 @@ type SearchResult = Contact;
 
 export default function ContactsScreen() {
   const router = useRouter();
+  const { dial } = useCallEngineContext();
   const { t } = useTranslation();
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [incoming, setIncoming] = useState<Invitation[]>([]);
@@ -137,10 +139,8 @@ export default function ContactsScreen() {
         member_ids: [contactId],
       });
       // Start the call
-      const { data: call } = await api.post('/calls/start', {
-        conversation_id: conv.id,
-      });
-      router.push(`/call/${call.id}?role=caller&conversation_id=${conv.id}`);
+      const params = await dial(conv.id, 'audio');
+      router.push({ pathname: '/call/[id]', params });
     } catch (e) {
       Alert.alert('Cannot start call', formatApiErrorDetail(e));
     }
@@ -859,3 +859,4 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
 });
+

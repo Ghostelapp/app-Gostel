@@ -1,0 +1,73 @@
+name: Native call lifecycle checks
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'backend/**'
+      - 'frontend/package.json'
+      - 'frontend/package-lock.json'
+      - 'frontend/android/app/src/main/java/app/ghostel/**'
+      - 'frontend/src/callControlAction.ts'
+      - 'frontend/src/callState.ts'
+      - 'frontend/src/callPeerNegotiator.ts'
+      - 'frontend/src/callSignalQueue.ts'
+      - 'frontend/src/androidCallNotification.ts'
+      - 'frontend/scripts/patch-callkeep-ios.js'
+      - 'frontend/scripts/callkeep-action-journal*.m.txt'
+      - 'frontend/src/nativeCallHandoff.ts'
+      - 'frontend/src/CallEngineProvider.tsx'
+      - 'frontend/src/IncomingCallProvider.tsx'
+      - 'frontend/src/callkeep.ts'
+      - 'frontend/src/useCallEngine.ts'
+      - 'frontend/app/**'
+      - 'frontend/src/fcmBackground.ts'
+      - 'frontend/tests/native-call*'
+      - 'frontend/tests/calls.test.cjs'
+      - '.github/workflows/native-call-lifecycle-check.yml'
+permissions:
+  contents: read
+concurrency:
+  group: native-call-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  backend-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s backend/tests -p 'test_*_unit.py' -v
+  transport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --experimental-strip-types --test frontend/tests/native-call-stage*.test.mjs
+  lease:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          kotlinc -version
+          kotlinc frontend/android/app/src/main/java/app/ghostel/GhostelCallLifecycle.kt frontend/tests/native-call-lifecycle.kt -include-runtime -d "$RUNNER_TEMP/call-lifecycle.jar"
+          java -jar "$RUNNER_TEMP/call-lifecycle.jar"
+  legacy-client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+      - run: node scripts/patch-callkeep-ios.js
+      - run: npm run test:calls
