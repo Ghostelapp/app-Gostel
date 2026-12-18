@@ -8,6 +8,22 @@ Punkt wyjścia PR #6: 22d4b87eb077a63eca3eae44f70bfcb061b15861.
 - Nie wykonano legacy npm run test:calls: w środowisku testowym nie ma TypeScript/node_modules. Nie wykonano kompilacji iOS/Android ani rzeczywistej próby TURN/E2EE.
 - GitHub Actions run 50173858477: trzy joby zakończyły się przed uruchomieniem kroków (runner_id=0). To nie jest wynik testów kodu; sprawdzić konfigurację Actions/limity na GitHub.
 
+
+## Podsumowanie końcowe testów offline (18.12.2026)
+Zweryfikowany kod aplikacji: `acd97cd0064e3352cf19749a82e88951db0c2273`.
+- Frontend: 36/36, ponowne uruchomienie całej serii. 6 nowych testów, 5 z nich odtwarzało błędy przed poprawką.
+- Backend: 51/51 testów offline z rzeczywistych modułów i wybranych funkcji API (mocki bazy, autoryzacji i transportu; bez startu MongoDB i bez połączenia z produkcją). 23 stany i sygnalizacja rozmów, 4 prywatność push, 12 WebSocket, 6 limity HTTP, 6 MFA.
+- Razem: **87/87 wykonanych testów**, nie jest to liczba zaliczonych testów end-to-end.
+- Ponowny Actions run 50185665426: 3 joby z wynikiem failure, runner_id=0, 0 wykonanych kroków. Przyczyna niedostępności runnera nie została potwierdzona. Do workflow dodano osobny backend-offline i możliwość ręcznego uruchomienia.
+- Nie wykonano testów legacy klienta (brak TypeScript), testu Kotlin (brak kompilatora), kompilacji binariów, prób na urządzeniach, rzeczywistego TURN, weryfikacji E2EE mediów, integracji z MongoDB i dostawą push.
+- Decyzja: zakończono dostępny zakres offline. **NO-GO do wydania** do momentu zaliczenia pozostałych krytycznych prób; PR pozostaje otwarty w trybie draft. Nie scalono i nie wdrożono.
+
+Powtórzenie testów offline z katalogu głównego repozytorium (Node 24, Python 3.12):
+```bash
+node --experimental-strip-types --test frontend/tests/native-call-stage*.test.mjs
+python -m unittest discover -s backend/tests -p 'test_*_unit.py' -v
+```
+
 ## Przygotowanie
 Oddzielny worktree z gałęzi native/call-lifecycle-stage3, Node 24 dla testów:
 ```bash
