@@ -26,6 +26,7 @@ Nie dodano fallbacku po błędzie natywnym. Transport sprawdza ABI, szereguje
 | iOS: XCFramework device ARM64 + simulator ARM64/x86_64 | PASS |
 | Pełny build iOS Release: symulator i telefon | PASS |
 | Symulator iOS: Swift/Rust, 56 KB Unicode, SQLite/SecureStore, restart | PASS; licznik 3 → 4 |
+| Fizyczny iPhone: Swift/Rust, 56 KB Unicode, SQLite/SecureStore, restart | PASS; licznik 1 → 2 |
 
 Łącznie 74 testy automatyczne oraz osobny test integracyjny symulatora.
 Interop hosta sprawdza zachowanie tożsamości i snapshotów w obu kierunkach,
@@ -42,9 +43,10 @@ Nie jest wydaniem sklepowym. SHA-256:
 `ad8a915f1a927c4786a42104565d86196c76eeda57fe71604a267548fb73a8ad`
 
 Podpisany build iPhone'a: `.cache/mls-staging-ios-device/Build/Products/Release-iphoneos/GhostelStaging.app`.
-Zainstalowano `app.ghostel.staging` na iPhonie. Uruchomienie testu fizycznego
-zostało zatrzymane przez iOS z komunikatem `Locked`: telefon wymaga
-odblokowania przed uruchomieniem aplikacji z narzędzi deweloperskich.
+Zainstalowano `app.ghostel.staging` na iPhonie. Po odblokowaniu telefonu
+uruchomiono natywny test dwa razy w nowych procesach. Oba wyniki to `PASS`,
+`engine: native`, 56 000 bajtów Unicode, z licznikiem trwałego stanu 1 → 2.
+Odczytano wyłącznie osobną bazę diagnostyczną, bez kluczy i danych użytkowników.
 Android nie był widoczny w ADB, więc test JNI na fizycznym Androidzie
 oraz testy połączeń iOS ↔ Android, w tym przy zablokowanym ekranie,
 pozostają niewykonane.
