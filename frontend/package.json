@@ -11,8 +11,8 @@
   "scripts": {
     "start": "expo start",
     "reset-project": "node ./scripts/reset-project.js",
-    "android": "expo run:android",
-    "ios": "expo run:ios",
+    "android": "npm run mls:build:android && expo run:android",
+    "ios": "npm run mls:build:ios && expo run:ios",
     "web": "expo start --web",
     "web:build": "expo export --platform web --output-dir dist-web --clear",
     "web:serve": "python serve_static.py --host 127.0.0.1 --port 19006 --directory dist-web",
@@ -21,13 +21,16 @@
     "desktop:pack": "yarn desktop:build:web && electron-builder --dir",
     "desktop:build": "yarn desktop:build:web && electron-builder --win nsis",
     "lint": "expo lint",
-    "postinstall": "node ./scripts/patch-webrtc.js && node ./scripts/patch-callkeep.js && node ./scripts/patch-callkeep-ios.js && node ./scripts/patch-secure-store-ios.js",
-    "ios:prebuild": "EXPO_REQUIRE_FIREBASE_IOS=1 EXPO_USE_COMMUNITY_AUTOLINKING=1 EXPO_USE_JSC_IOS=1 expo prebuild --platform ios --no-install",
+    "postinstall": "node ./scripts/patch-reanimated-android.js && node ./scripts/patch-webrtc.js && node ./scripts/patch-callkeep.js && node ./scripts/patch-callkeep-ios.js && node ./scripts/patch-secure-store-ios.js",
+    "ios:prebuild": "npm run mls:build:ios && EXPO_REQUIRE_FIREBASE_IOS=1 EXPO_USE_COMMUNITY_AUTOLINKING=1 EXPO_USE_JSC_IOS=1 expo prebuild --platform ios --no-install",
     "ios:build:testflight": "npx eas-cli build --platform ios --profile ios-testflight",
     "ios:submit:testflight": "npx eas-cli submit --platform ios --profile ios-testflight",
     "ios:build:simulator": "npx eas-cli build --platform ios --profile ios-simulator",
     "test:calls": "node --test tests/calls.test.cjs",
-    "eas-build-pre-install": "node scripts/prepare-eas-staging.cjs"
+    "eas-build-pre-install": "node scripts/prepare-eas-staging.cjs && node ../scripts/build-eas-native-mls.cjs",
+    "mls:build:ios": "node ../scripts/build-native-mls.cjs ios",
+    "mls:build:android": "node ../scripts/build-native-mls.cjs android",
+    "test:mls:native": "node --experimental-strip-types --test tests/native-mls.test.mjs"
   },
   "dependencies": {
     "@babel/runtime": "^7.20.6",
@@ -89,7 +92,6 @@
     "react-native-voip-push-notification": "3.3.3",
     "react-native-web": "^0.21.0",
     "react-native-webrtc": "^124.0.7",
-    "react-native-webview": "13.15.0",
     "react-native-worklets": "0.5.1",
     "tweetnacl": "^1.0.3"
   },

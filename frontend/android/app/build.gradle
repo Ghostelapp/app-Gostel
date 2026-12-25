@@ -126,6 +126,15 @@ android {
         debug {
             signingConfig = signingConfigs.debug
         }
+        // Standalone local QA build with an embedded JS bundle.
+        internal {
+            initWith debug
+            debuggable false
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['debug']
+            minifyEnabled false
+            shrinkResources false
+        }
         release {
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.release

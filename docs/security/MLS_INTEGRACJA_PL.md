@@ -29,10 +29,10 @@ Przeglądarka ufa dostarczanemu kodowi strony; XSS lub przejęty origin mogą u�
 
 ## Uruchomienie
 
-1. Zbudować runtime przez `./scripts/build-mls-runtime.sh`, sprawdzić `python3 scripts/check-mls-runtime.py` i dołączyć notices/licencje generowane w aplikacji. Źródła i przypięte zależności opisuje [README rdzenia](../../crypto/ghostel-mls/README.md).
+1. Dla web/desktop zbudować WASM przez `./scripts/build-mls-runtime.sh` i sprawdzić `python3 scripts/check-mls-runtime.py`. Dla iOS/Android zbudować [runtime natywny Swift/Kotlin/Rust](../../crypto/ghostel-mls-native/README.md). Dołączyć notices/licencje generowane w aplikacji. Źródła i przypięte zależności opisuje [README rdzenia](../../crypto/ghostel-mls/README.md).
 2. Przygotować MongoDB jako replica set lub sharded cluster. Standalone nie obsługuje wymaganych transakcji. Backend przy `MLS_ENABLED=true` sprawdza topologię i wymagane indeksy; błąd zatrzymuje start.
 3. Najpierw wdrożyć aktualny backend na wszystkie instancje z wyłączonym MLS. Wycofać stare procesy przed włączeniem flagi. Nie mieszać starej wersji API z włączonym MLS — stary worker nie zna zakazu wiadomości legacy.
-4. Zbudować i dostarczyć aktualne klienty. **iOS/Android wymagają nowego binarnego wydania z Expo SQLite 16.0.10**; aktualizacja samego JavaScript przez OTA nie wystarczy. Desktop wymaga nowego preload/main i systemowego magazynu kluczy.
+4. Zbudować i dostarczyć aktualne klienty. **iOS/Android wymagają nowego binarnego wydania z modułem GhostelMLS i Expo SQLite 16.0.10**; aktualizacja samego JavaScript przez OTA nie wystarczy. Desktop wymaga nowego preload/main i systemowego magazynu kluczy.
 5. Po testach na środowisku staging, urządzeniach i niezależnym audycie ustawić `MLS_ENABLED=true` globalnie i zrestartować aktualne procesy. Nie zmieniano tu produkcyjnego `.env`.
 6. Każdy uczestnik otwiera ekran bezpieczeństwa rozmowy, rejestruje swoje urządzenie i porównuje pełne fingerprinty niezależnym kanałem. Każdy zatwierdza dokładnie ten sam skład. Twórca wybiera aktywację MLS. Serwerowy katalog sam nie stanowi podstawy zaufania.
 7. W istniejącej rozmowie najpierw wyłączyć stary timer znikających wiadomości. Po aktywacji archiwum NaCl pozostaje oznaczone jako starsze i tylko do odczytu. Nowe wiadomości przechodzą wyłącznie przez MLS. Przed przejściem trzeba zapewnić aktualne wersje aplikacji wszystkim uczestnikom.

@@ -1,0 +1,6 @@
+{
+  "name": "ghostel-mls",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Native boundary for Ghostel's existing Rust/OpenMLS engine"
+}

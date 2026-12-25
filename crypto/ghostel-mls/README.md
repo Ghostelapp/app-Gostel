@@ -19,7 +19,7 @@ libsignal AGPL i Wire CoreCrypto GPL nie są zależnościami produktu. Historycz
 - Stare sekrety epok nie są zachowywane. Odbiór jest uporządkowany, a odszyfrowana historia trafia do osobnego zaszyfrowanego archiwum lokalnego.
 - Adapter utrwala nowy stan wraz z outbox przed wysłaniem. Retry ponawia identyczny szyfrogram, a nie operację szyfrowania ze starego stanu.
 - Serwer transakcyjnie porządkuje epoki i zdarzenia; potwierdzenie obejmuje dokładnie oczekujące żądanie. Jednoczesne commity rozstrzyga CAS.
-- WASM jest bundlowany lokalnie: WebWorker na web/desktop, izolowany WebView na iOS/Android. Brak CDN; mobilny dokument blokuje sieć i pliki przez CSP i ustawienia WebView.
+- Web/desktop używa lokalnie bundlowanego WASM w WebWorkerze. iOS/Android wywołuje ten sam rdzeń Rust przez moduł Swift/Kotlin `GhostelMLS`, bez WebView i bez fallbacku do WASM. Budowanie i zgodność zapisanych stanów opisuje [runtime natywny](../ghostel-mls-native/README.md).
 
 Rdzeń ma API zmian składu, ale aplikacja świadomie obsługuje **stały skład urządzeń danej rozmowy**. Zmiana wymaga nowej rozmowy i ponownej weryfikacji. Odwołanie urządzenia zamraża jego dotychczasowe rozmowy.
 

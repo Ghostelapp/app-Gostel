@@ -1,0 +1,4 @@
+/target/
+/GhostelMLSNative.xcframework/
+/android/build-*/
+/jniLibs/

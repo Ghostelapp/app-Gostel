@@ -1,0 +1,33 @@
+name: Native MLS compatibility
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'crypto/**'
+      - 'frontend/modules/ghostel-mls/**'
+      - 'frontend/src/mls/**'
+      - 'frontend/tests/native-mls.test.mjs'
+      - 'frontend/package*.json'
+      - 'scripts/*native-mls*'
+      - 'tests/mls-native-*.cjs'
+      - '.github/workflows/native-mls-check.yml'
+permissions:
+  contents: read
+jobs:
+  interop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.101.0'
+      - run: npm ci --prefix frontend --ignore-scripts --no-audit --no-fund
+      - run: python3 scripts/check-mls-runtime.py
+      - run: node scripts/check-native-mls-lock.cjs
+      - run: cargo test --locked --manifest-path crypto/ghostel-mls-native/Cargo.toml
+      - run: node scripts/build-native-mls.cjs host
+      - run: node --experimental-strip-types --test frontend/tests/native-mls.test.mjs tests/mls-native-vault.cjs tests/mls-native-interop.cjs

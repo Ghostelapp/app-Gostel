@@ -26,13 +26,18 @@ Nie otwierać portu MongoDB w sieci. To izolowany staging lokalny, nie publiczny
 
 ## iOS Simulator
 
+Runtime mobilny korzysta z modułu `GhostelMLS` (Swift/Kotlin → Rust/OpenMLS).
+Przed buildem potrzebny jest Rust oraz targety iOS opisane w
+[instrukcji runtime'u natywnego](../../crypto/ghostel-mls-native/README.md).
+Skrypt buduje XCFramework przed instalacją CocoaPods.
+
 ```sh
 ./scripts/build-mls-staging-ios.sh
 ```
 
 Skrypt generuje projekt, instaluje CocoaPods i buduje konfigurację Release z wbudowanym JavaScript, lokalnym podpisem dla symulatora i bez Metro. Artefakt docelowy:
 `.cache/mls-staging-ios/Build/Products/Release-iphonesimulator/GhostelStaging.app`.
-Istniejący projekt iOS innego wariantu nie zostanie nadpisany. SDK SQLite, WebView i SecureStore są częścią natywnego buildu. Sam eksport Expo nie sprawdza ich kompilacji.
+Istniejący projekt iOS innego wariantu nie zostanie nadpisany. Rust/OpenMLS, moduł Swift, SQLite i SecureStore są częścią natywnego buildu. Sam eksport Expo nie sprawdza ich kompilacji.
 
 Po zbudowaniu można uruchomić natywny autotest:
 
@@ -42,7 +47,7 @@ xcrun simctl create 'Ghostel MLS Staging' com.apple.CoreSimulator.SimDeviceType.
 python3 scripts/test-mls-staging-ios.py
 ```
 
-Na tym komputerze dedykowany symulator już utworzono. Runner instaluje wyłącznie `app.ghostel.staging`, uruchamia automatyczny test startowy (`EXPO_PUBLIC_MLS_SELF_TEST=1` ustawiane wyłącznie przez skrypt builda symulatora), sprawdza wynik i powtarza po restarcie procesu. Test używa faktycznego WebView/WASM i magazynu SQLite/SecureStore; zapisuje tylko wynik w osobnej bazie diagnostycznej. Nie czyta kluczy. Trasa nie wykonuje testu w wariancie produkcyjnym. Nie wymaga backendu ani logowania i nie zastępuje testów pełnej rozmowy na urządzeniach. Build symulatora używa lokalnego podpisu Xcode (`CODE_SIGN_IDENTITY=-`), aby SecureStore miał poprawne uprawnienia Keychain; nie jest to podpis dystrybucyjny ani paczka dla fizycznego iPhone’a.
+Na tym komputerze dedykowany symulator już utworzono. Runner instaluje wyłącznie `app.ghostel.staging`, uruchamia automatyczny test startowy (`EXPO_PUBLIC_MLS_SELF_TEST=1` ustawiane przez skrypt builda stagingowego), wymaga wyniku `engine: native` i powtarza po restarcie procesu. Test używa faktycznego mostu Swift/Rust oraz magazynu SQLite/SecureStore, przesyła duży tekst Unicode i zapisuje tylko wynik w osobnej bazie diagnostycznej. Nie czyta kluczy. Trasa nie wykonuje testu w wariancie produkcyjnym. Nie wymaga backendu ani logowania i nie zastępuje testów pełnej rozmowy na urządzeniach. Build symulatora używa lokalnego podpisu Xcode (`CODE_SIGN_IDENTITY=-`), aby SecureStore miał poprawne uprawnienia Keychain; nie jest to podpis dystrybucyjny ani paczka dla fizycznego iPhone’a.
 
 Przy uruchomionym lokalnym backendzie można zainstalować `.app` w Xcode Simulator, zalogować syntetyczne konta i wykonać macierz poniżej. Adres `127.0.0.1` dotyczy symulatora na tym Macu; nie nadaje się dla fizycznego telefonu.
 
@@ -54,7 +59,7 @@ Ponieważ repozytorium ma natywny projekt Androida z produkcyjnym identyfikatore
 
 Aktualne profile stagingowe mają `EXPO_STAGING_NO_PUSH=1`: nie używają produkcyjnych plików Firebase, a rejestracja powiadomień FCM/Expo jest pomijana. Do testów push trzeba przygotować osobne aplikacje Firebase dla `app.ghostel.staging`, ustawić `STAGING_GOOGLE_SERVICES_ANDROID`, `STAGING_GOOGLE_SERVICES_IOS`, wyłączyć flagę i skonfigurować stagingowe APNs/FCM po stronie serwera. To osobny etap; testy MLS bez push nie potwierdzają dostarczania powiadomień ani połączeń w tle.
 
-Na tym Macu wykryto Xcode 26.5 i symulatory iOS 26.5, ale brak działającego JDK i Android SDK. Lokalny APK wymaga ich instalacji; alternatywą jest build EAS z poprawną konfiguracją stagingu. Fizyczny iPhone wymaga odpowiedniego podpisywania/rejestracji urządzenia.
+Lokalny APK wymaga JDK 17 oraz Android SDK/NDK/CMake opisanych w instrukcji runtime'u natywnego. Fizyczny iPhone wymaga odpowiedniego podpisywania/rejestracji urządzenia. Lokalny build deweloperski: `GHOSTEL_IOS_TEAM=<team> bash scripts/build-mls-staging-ios.sh device`.
 
 ## Macierz odbioru — do wykonania na klientach
 
