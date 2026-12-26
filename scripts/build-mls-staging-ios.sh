@@ -9,7 +9,7 @@ if [[ "$target" == device ]]; then
   : "${GHOSTEL_IOS_TEAM:?Set the development team for the staging app}"
 fi
 export EXPO_NO_DOTENV=1 APP_VARIANT=staging EXPO_PUBLIC_APP_VARIANT=staging EXPO_STAGING_NO_PUSH=1
-export EXPO_PUBLIC_MLS_SELF_TEST=1
+export EXPO_PUBLIC_MLS_SELF_TEST=1 EXPO_PUBLIC_MLS_REQUIRE_FOR_MESSAGES=1
 export METRO_CACHE_ROOT="$PWD/.metro-cache/staging"
 export EXPO_USE_COMMUNITY_AUTOLINKING=1 EXPO_USE_JSC_IOS=1
 export EXPO_PUBLIC_BACKEND_URL="${EXPO_PUBLIC_BACKEND_URL:-http://127.0.0.1:18794}"

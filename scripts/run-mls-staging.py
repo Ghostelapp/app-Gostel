@@ -49,7 +49,7 @@ if (backend / '.env').exists(): raise SystemExit('Unexpected .env in staging cop
 env = {key: os.environ[key] for key in ('PATH', 'HOME', 'TMPDIR', 'LANG') if key in os.environ}
 env.update(MONGO_URL='mongodb://127.0.0.1:28794/?replicaSet=ghostel_staging', DB_NAME='ghostel_mls_staging',
     JWT_SECRET=secret['jwt'], ADMIN_EMAIL='staging-admin@example.com', ADMIN_PASSWORD=secret['admin'],
-    DEMO_EMAIL='staging-demo@example.com', DEMO_PASSWORD=secret['demo'], MLS_ENABLED='true',
+    DEMO_EMAIL='staging-demo@example.com', DEMO_PASSWORD=secret['demo'], MLS_ENABLED='true', MLS_REQUIRE_FOR_MESSAGES='true',
     SUPPORT_CONTACT_API_URL='http://127.0.0.1:18794/staging-support-disabled',
     APP_NAME='Ghostel Staging', CORS_ORIGINS='http://127.0.0.1:19006,http://localhost:19006',
     PYTHONUNBUFFERED='1')
@@ -82,6 +82,20 @@ try:
         print('Ghostel Staging: http://127.0.0.1:18794 (MLS enabled; loopback only)', flush=True)
         print('Synthetic account secrets: .cache/mls-staging/credentials.json; Ctrl-C stops services.', flush=True)
         if args.smoke:
+            # Check every retained synthetic wire record after startup migration.
+            sys.path.insert(0, str(root))
+            from backend.mls_delivery import wire_digest
+            staging_db = MongoClient('mongodb://127.0.0.1:28794/?replicaSet=ghostel_staging', serverSelectionTimeoutMS=5000)
+            try:
+                rows = staging_db.ghostel_mls_staging.mls_events.find({}, {'message': 1, 'wire_digest': 1})
+                count = 0
+                for row in rows:
+                    if row.get('wire_digest') != wire_digest(row['message']):
+                        raise RuntimeError('MLS wire replay index migration incomplete')
+                    count += 1
+                print(f'PASS: retained MLS wire digest migration ({count} existing events)', flush=True)
+            finally:
+                staging_db.close()
             result = subprocess.run(['node', 'scripts/smoke-mls-staging.cjs'], cwd=root, env=dict(env, GHOSTEL_MLS_TEST_URL='http://127.0.0.1:18794'))
             raise SystemExit(result.returncode)
         while api.poll() is None and mongo.poll() is None: time.sleep(1)

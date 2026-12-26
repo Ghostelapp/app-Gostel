@@ -96,6 +96,10 @@ export default {
   },
   chat: {
     mls_legacy_archive: "Archiwum sprzed MLS",
+    mls_legacy_unverified: "Starsze archiwum — kontekst wiadomości nie jest uwierzytelniony",
+    mls_show_archive: "Pokaż niezweryfikowane archiwum wiadomości",
+    mls_hide_archive: "Ukryj niezweryfikowane archiwum wiadomości",
+    mls_required_for_messages: "Nowe wiadomości wymagają MLS. Otwórz zabezpieczenia rozmowy, aby je aktywować.",
     mls_new_room: "Nowa rozmowa z aktualnymi urządzeniami",
     mls_revoke: "Odwołaj urządzenie",
     mls_revoke_confirm: "Rozmowy MLS zawierające to urządzenie zostaną zablokowane. Utwórz nowe rozmowy ze zweryfikowanymi, aktywnymi urządzeniami.",

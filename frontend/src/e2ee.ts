@@ -7,6 +7,8 @@ import { api } from './api';
 import { hasMLSApproval } from './mls/client';
 
 const ALGORITHM = 'nacl-box-v1' as const;
+// Release-time policy cannot be downgraded by server response metadata.
+const MLS_ONLY_CLIENT = process.env.EXPO_PUBLIC_MLS_REQUIRE_FOR_MESSAGES === '1';
 // SecureStore keys may contain only alphanumeric characters, ".", "-" and "_".
 const IDENTITY_PREFIX = 'ghostel_e2ee_identity_v1.';
 const LEGACY_IDENTITY_PREFIX = 'ghostel_e2ee_identity_v1:';
@@ -34,6 +36,7 @@ export type E2EEUser = {
 export type E2EEConversation = {
   id?: string;
   e2ee_protocol?: string;
+  legacy_messages_read_only?: boolean;
   type: 'direct' | 'group';
   members: E2EEUser[];
 };
@@ -74,6 +77,8 @@ export type E2EECallSignalPayload = {
 
 export type E2EEMessageLike = {
   sender_id: string;
+  conversation_id?: string;
+  legacy_unverified?: boolean;
   content: string;
   kind?: string;
   encrypted?: boolean;
@@ -405,12 +410,18 @@ export async function trustConversationKeys(
   return buildTrustStatus(conversation, currentUserId, nextTrustedKeys);
 }
 
+// MLS is the existing authenticated delivery protocol. Never send new legacy
+// chat ciphertext once the server requires MLS or this room has migrated.
+export function legacyHistoryOnly(conversation: { e2ee_protocol?: string; legacy_messages_read_only?: boolean } | null | undefined): boolean {
+  return MLS_ONLY_CLIENT || conversation?.legacy_messages_read_only === true || conversation?.e2ee_protocol === 'mls-v1';
+}
+
 export async function encryptTextForConversation(
   plaintext: string,
   conversation: E2EEConversation,
   currentUserId: string,
 ): Promise<{ content: string; encrypted: true; e2ee: E2EEPayload } | null> {
-  if (!(await syncConversationKeyTrust(conversation, currentUserId)).trusted) return null;
+  if (legacyHistoryOnly(conversation) || !(await syncConversationKeyTrust(conversation, currentUserId)).trusted) return null;
 
   const identity = await ensureE2EEIdentity(currentUserId);
   await api.post('/e2ee/keys', {
@@ -455,6 +466,7 @@ export async function encryptAttachmentForConversation(
   conversation: E2EEConversation,
   currentUserId: string,
 ): Promise<{ data: string; e2ee_attachment: E2EEAttachmentPayload } | null> {
+  if (legacyHistoryOnly(conversation) && conversation.e2ee_protocol !== 'mls-v1') return null;
   if (!(await syncConversationKeyTrust(conversation, currentUserId)).trusted) return null;
 
   if (conversation.e2ee_protocol === 'mls-v1') {
@@ -555,7 +567,8 @@ export async function decryptMessageForUser<T extends E2EEMessageLike>(
     if (!opened) {
       return { ...message, content: E2EE_UNAVAILABLE_TEXT, e2ee_decrypted: false };
     }
-    return { ...message, content: bytesToUtf8(opened), e2ee_decrypted: true };
+    // v1 authenticates the ciphertext, not the message/conversation context.
+    return { ...message, content: bytesToUtf8(opened), e2ee_decrypted: true, legacy_unverified: true, e2ee_version: 1 };
   } catch {
     return { ...message, content: E2EE_UNAVAILABLE_TEXT, e2ee_decrypted: false };
   }
@@ -566,6 +579,19 @@ export async function decryptMessagesForUser<T extends E2EEMessageLike>(
   currentUserId: string | null | undefined,
 ): Promise<T[]> {
   return Promise.all(messages.map((message) => decryptMessageForUser(message, currentUserId)));
+}
+
+// Legacy rows are not MLS events; never auto-decrypt them after migration.
+// The requested conversation is independent of each row's server metadata.
+export async function decryptConversationHistory<T extends E2EEMessageLike>(
+  messages: T[], userId: string | null | undefined,
+  conversation: { id: string; e2ee_protocol?: string; legacy_messages_read_only?: boolean },
+  showUnverifiedArchive = false,
+): Promise<T[]> {
+  if (legacyHistoryOnly(conversation) && !showUnverifiedArchive) return [];
+  // Never let a legacy API row claim the MLS display version, even if its
+  // envelope fails to decrypt or if server-controlled metadata claims v2.
+  return decryptMessagesForUser(messages.filter(m => m.conversation_id === conversation.id).map(m => ({ ...m, e2ee_version: 1, legacy_unverified: true })), userId);
 }
 
 export async function decryptAttachmentForUser(

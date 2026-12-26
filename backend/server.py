@@ -1908,6 +1908,7 @@ async def _hydrate_conversation(conv: dict, current_user_id: str) -> dict:
         "encrypted": e2ee_ready or conv.get("e2ee_protocol") == MLS_PROTOCOL,
         "e2ee_ready": e2ee_ready or conv.get("e2ee_protocol") == MLS_PROTOCOL,
         "e2ee_protocol": conv.get("e2ee_protocol", "nacl-box-v1"),
+        "legacy_messages_read_only": mls_delivery.require_mls_for_messages or conv.get("e2ee_protocol") == MLS_PROTOCOL,
         "disappear_seconds": conv.get("disappear_seconds"),
         "admin_ids": conv.get("admin_ids") or (
             [conv["created_by"]] if conv["type"] == "group" and conv.get("created_by") else []
@@ -2513,8 +2514,7 @@ async def send_message(payload: MessageSendIn, user: dict = Depends(get_current_
     )
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    if conv.get("e2ee_protocol") == MLS_PROTOCOL:
-        raise HTTPException(409, "This conversation requires the MLS delivery endpoint; downgrade is forbidden")
+    mls_delivery.assert_legacy_write_allowed(conv)
     await ensure_direct_conversation_not_blocked(conv, user, action="send messages to")
 
     e2ee_doc: Optional[dict] = None
@@ -5891,6 +5891,7 @@ async def _notify_mls_message(conv, event):
 mls_delivery = MLSDelivery(
     db, get_current_user, enforce_rate_limit, ensure_direct_conversation_not_blocked,
     broadcast_to_members, enabled=os.environ.get("MLS_ENABLED", "false").lower() == "true", notify=_notify_mls_message,
+    require_mls_for_messages=os.environ.get("MLS_REQUIRE_FOR_MESSAGES", "false").lower() == "true",
 )
 api.include_router(mls_delivery.router)
 async def invalidate_password_sessions(user_id: str, new_version: int, reason: str) -> None:

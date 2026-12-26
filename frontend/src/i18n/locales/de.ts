@@ -96,6 +96,10 @@ export default {
   chat: {
     ...en.chat,
     mls_legacy_archive: "Archiv vor MLS",
+    mls_legacy_unverified: "Altes Archiv — Nachrichtenkontext nicht authentifiziert",
+    mls_show_archive: "Nicht verifiziertes Nachrichtenarchiv anzeigen",
+    mls_hide_archive: "Nicht verifiziertes Nachrichtenarchiv ausblenden",
+    mls_required_for_messages: "Neue Nachrichten erfordern MLS. Öffne die Konversationssicherheit zur Aktivierung.",
     mls_new_room: "Neue Unterhaltung mit aktuellen Geräten",
     mls_revoke: "Gerät widerrufen",
     mls_revoke_confirm: "MLS-Unterhaltungen mit diesem Gerät werden gesperrt. Erstellen Sie neue Unterhaltungen mit geprüften, aktiven Geräten.",

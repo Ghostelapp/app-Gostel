@@ -28,14 +28,18 @@ import Avatar from '../../src/Avatar';
 import { api, formatApiErrorDetail } from '../../src/api';
 import { theme } from '../../src/theme';
 import { useAuth } from '../../src/auth';
-import { decryptMessageForUser, E2EEPayload } from '../../src/e2ee';
+import { decryptMessageForUser, E2EEPayload, legacyHistoryOnly } from '../../src/e2ee';
 
 type Conversation = {
   id: string;
   type: 'direct' | 'group';
   name: string;
   members: any[];
+  e2ee_protocol?: string;
+  legacy_messages_read_only?: boolean;
   last_message?: {
+    conversation_id?: string;
+    legacy_unverified?: boolean;
     content: string;
     created_at: string;
     sender_name?: string;
@@ -66,9 +70,9 @@ export default function ChatsScreen() {
       const decrypted = await Promise.all(
         (data as Conversation[]).map(async (conv) => ({
           ...conv,
-          last_message: conv.last_message
+          last_message: conv.last_message && !legacyHistoryOnly(conv) && conv.last_message.conversation_id === conv.id
             ? await decryptMessageForUser(conv.last_message, user?.id)
-            : conv.last_message,
+            : conv.last_message ? { ...conv.last_message, content: '[encrypted message]', e2ee_decrypted: false } : null,
         })),
       );
       setItems(decrypted);

@@ -96,6 +96,10 @@ export default {
   },
   chat: {
     mls_legacy_archive: "Archive from before MLS",
+    mls_legacy_unverified: "Legacy archive — message context is not authenticated",
+    mls_show_archive: "Show unverified message archive",
+    mls_hide_archive: "Hide unverified message archive",
+    mls_required_for_messages: "New messages require MLS. Open conversation security to activate it.",
     mls_new_room: "New conversation with current devices",
     mls_revoke: "Revoke device",
     mls_revoke_confirm: "MLS conversations containing this device will be blocked. Create new conversations with verified, active devices.",

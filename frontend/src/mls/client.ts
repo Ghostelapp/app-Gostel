@@ -119,7 +119,7 @@ async function flush(v: Vault, conversation: string, room: Room, save: Save) {
     }
     throw error; // Unknown result: keep the exact ciphertext for retry.
   }
-  if (event.kind !== outbox.request.kind || event.epoch !== room.epoch + (event.kind === 'application' ? 0 : 1) || event.id !== outbox.request.request_id || event.sender_device_id !== v.device.device_id || event.seq !== room.seq + 1 || event.message !== outbox.request.message) throw new Error('Invalid MLS delivery acknowledgment');
+  if (event.conversation_id !== conversation || event.sender_id !== v.device.user_id || event.kind !== outbox.request.kind || event.epoch !== room.epoch + (event.kind === 'application' ? 0 : 1) || event.id !== outbox.request.request_id || event.sender_device_id !== v.device.device_id || event.seq !== room.seq + 1 || event.message !== outbox.request.message) throw new Error('Invalid MLS delivery acknowledgment');
   if (outbox.request.kind !== 'application') {
     await run(v, { op: 'accept', conversation, roster: room.roster }); room.joined = true;
   } else cache(room, display(event, outbox.body, v.device));

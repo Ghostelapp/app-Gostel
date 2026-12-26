@@ -9,7 +9,7 @@ const nacl = require('../frontend/node_modules/tweetnacl');
 const crypto = require('node:crypto');
 const b64 = x => Buffer.from(x).toString('base64');
 
-function e2ee() {
+function e2ee(strictClient = false) {
   const storage = new Map();
   const source = fs.readFileSync(path.join(__dirname, '../frontend/src/e2ee.ts'), 'utf8');
   const compiled = ts.transpileModule(source, { compilerOptions: { esModuleInterop: true, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
@@ -20,7 +20,7 @@ function e2ee() {
     './mls/client': { hasMLSApproval: async () => false },
     'tweetnacl': nacl, './api': { api: { post: async () => ({}) } },
   };
-  const context = { exports: {}, require: name => { assert.ok(name in mocks); return mocks[name]; }, TextEncoder, TextDecoder, Uint8Array };
+  const context = { exports: {}, require: name => { assert.ok(name in mocks); return mocks[name]; }, TextEncoder, TextDecoder, Uint8Array, process: { env: { EXPO_PUBLIC_MLS_REQUIRE_FOR_MESSAGES: strictClient ? '1' : '0' } } };
   vm.runInNewContext(compiled, context);
   return { api: context.exports, storage };
 }
@@ -38,7 +38,7 @@ test('receiver rejects attacker key under a pinned sender ID', async () => {
   assert.equal(result.content, api.E2EE_UNAVAILABLE_TEXT);
 });
 
-test('CONFIRMED OPEN: old ciphertext decrypts with current static key and can be relabelled/replayed', async () => {
+test('legacy replay is excluded from active MLS history, explicit archive remains unverified', async () => {
   const {api} = e2ee();
   const alice = await api.ensureE2EEIdentity('alice');
   const bob = await api.ensureE2EEIdentity('bob');
@@ -47,7 +47,16 @@ test('CONFIRMED OPEN: old ciphertext decrypts with current static key and can be
   await api.trustConversationKeys(conv,'bob');
   const message = await api.encryptTextForConversation('old secret',conv,'alice');
   const replay = {...message,sender_id:'alice',conversation_id:'different',id:'new'};
-  assert.equal((await api.decryptMessageForUser(replay,'bob')).content,'old secret');
+  const strict = {...conv,id:'different',legacy_messages_read_only:true};
+  assert.equal((await api.decryptConversationHistory([replay],'bob',strict)).length, 0);
+  assert.equal((await api.decryptConversationHistory([replay],'bob',{...strict,e2ee_protocol:'mls-v1'})).length,0);
+  assert.equal((await api.decryptConversationHistory([replay],'bob',{...strict,id:'original'},true)).length, 0);
+  const archived = (await api.decryptConversationHistory([{...replay,e2ee_version:2}],'bob',strict,true))[0];
+  assert.equal(archived.content,'old secret');
+  assert.equal(archived.legacy_unverified,true);
+  assert.equal(archived.e2ee_version,1);
+  assert.equal(await api.encryptTextForConversation('new',strict,'alice'),null);
+  assert.equal(await api.encryptAttachmentForConversation('YQ==','text/plain',strict,'alice'),null);
   assert.equal((await api.ensureE2EEIdentity('alice')).secretKey, alice.secretKey);
 });
 
@@ -124,4 +133,14 @@ test('new contacts and legacy TOFU pins require explicit verification', async ()
   assert.equal((await api.decryptMessageForUser(message,'bob')).e2ee_decrypted,false);
   await api.trustConversationKeys(conv,'bob');
   assert.equal((await api.decryptMessageForUser(message,'bob')).content,'secret');
+});
+
+// A strict release does not rely on the server advertising the cutover.
+test('strict client ignores a server legacy-policy downgrade', async () => {
+  const {api} = e2ee(true);
+  const conv = {id:'room',type:'direct',members:[],e2ee_protocol:'nacl-box-v1',legacy_messages_read_only:false};
+  assert.equal(api.legacyHistoryOnly(conv),true);
+  assert.equal(await api.encryptTextForConversation('new',conv,'alice'),null);
+  assert.equal(await api.encryptAttachmentForConversation('YQ==','text/plain',conv,'alice'),null);
+  assert.equal((await api.decryptConversationHistory([{conversation_id:'room',sender_id:'alice',content:'spoof',e2ee_version:2}],'bob',conv)).length,0);
 });
