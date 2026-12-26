@@ -4475,6 +4475,13 @@ def redact_call_device_ids(call: dict) -> dict:
     return {key: value for key, value in call.items() if key not in {"callerDeviceId", "calleeDeviceId", "_active_conversation_id"}}
 
 
+async def call_start_aborted(call_id: str, user: dict) -> bool:
+    return bool(await db.call_start_cancellations.find_one({
+        "call_id": call_id, "user_id": user["id"], "session_id": user.get("_auth_sid") or "",
+        "expires_at": {"$gt": now_utc()},
+    }, {"_id": 1}))
+
+
 @api.post("/calls/start")
 async def start_call(payload: CallStartIn, user: dict = Depends(get_current_user)):
     await enforce_rate_limit(
@@ -4513,6 +4520,8 @@ async def start_call(payload: CallStartIn, user: dict = Depends(get_current_user
             requested_call_id = str(uuid.UUID(requested_call_id))
         except ValueError:
             requested_call_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"ghostel:{user['id']}:{requested_call_id}"))
+        if await call_start_aborted(requested_call_id, user):
+            raise HTTPException(409, detail="Call start was cancelled")
         existing = await db.calls.find_one(
             {"id": requested_call_id, "caller_id": user["id"], "conversation_id": conv["id"]},
             {"_id": 0},
@@ -4609,6 +4618,11 @@ async def start_call(payload: CallStartIn, user: dict = Depends(get_current_user
         raise HTTPException(status_code=409, detail="A call is already active in this conversation")
     call.pop("_id", None)
     call.pop("_active_conversation_id", None)
+
+    # Cancellation can arrive before insert, while this request awaits Mongo.
+    if await call_start_aborted(call_id, user):
+        await _finish_call(call_id, user, "end")
+        raise HTTPException(409, detail="Call start was cancelled")
 
     # notify other members
     await broadcast_to_members(
@@ -5313,6 +5327,27 @@ async def decline_call(call_id: str, user: dict = Depends(get_current_user)):
     return await _finish_call(call_id, user, "decline")
 
 
+@api.post("/calls/{call_id}/abort-start")
+async def abort_call_start(call_id: str, user: dict = Depends(get_current_user)):
+    await enforce_rate_limit("call-start-abort", user["id"], limit=90, window_seconds=600)
+    try:
+        canonical = str(uuid.UUID(call_id))
+    except ValueError:
+        raise HTTPException(400, detail="Invalid call identifier")
+    if canonical != call_id:
+        raise HTTPException(400, detail="Invalid call identifier")
+    key = {"call_id": call_id, "user_id": user["id"], "session_id": user.get("_auth_sid") or ""}
+    await db.call_start_cancellations.update_one(key, {"$set": {
+        **key, "expires_at": now_utc() + timedelta(days=1),
+    }}, upsert=True)
+    call = await db.calls.find_one({"id": call_id}, {"_id": 0})
+    if not call:
+        return {"cancelled": True, "pending_start": True}
+    if call.get("caller_id") != user["id"] or (call.get("callerDeviceId") and call["callerDeviceId"] != user.get("_auth_sid")):
+        raise HTTPException(403, detail="Call belongs to another device")
+    return await _finish_call(call_id, user, "end")
+
+
 @api.post("/calls/{call_id}/cancel")
 async def cancel_call(call_id: str, user: dict = Depends(get_current_user)):
     return await _finish_call(call_id, user, "cancel")
@@ -5938,6 +5973,8 @@ async def _ensure_indexes() -> None:
             },
         ),
         ("calls", "conversation_id", {}),
+        ("call_start_cancellations", [("call_id", 1), ("user_id", 1), ("session_id", 1)], {"unique": True}),
+        ("call_start_cancellations", "expires_at", {"expireAfterSeconds": 0}),
         ("call_signals", [("call_id", 1), ("to", 1), ("created_at", 1)], {}),
         ("call_signals", [("call_id", 1), ("from", 1), ("to", 1), ("signal_id", 1)], {"unique": True}),
         ("login_attempts", "at", {}),

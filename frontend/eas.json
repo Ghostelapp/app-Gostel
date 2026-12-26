@@ -74,7 +74,7 @@
     "ios-testflight": {
       "extends": "ios-production-firebase",
       "distribution": "store",
-      "autoIncrement": true,
+      "autoIncrement": false,
       "environment": "production",
       "env": {
         "APP_VARIANT": "production",

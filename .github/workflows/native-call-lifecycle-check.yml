@@ -7,6 +7,8 @@ on:
       - 'frontend/package.json'
       - 'frontend/package-lock.json'
       - 'frontend/android/app/src/main/java/app/ghostel/**'
+      - 'frontend/src/outgoingCallStart.ts'
+      - 'frontend/tests/outgoing-call-start.test.mjs'
       - 'frontend/src/callControlAction.ts'
       - 'frontend/src/callState.ts'
       - 'frontend/src/callPeerNegotiator.ts'
@@ -47,7 +49,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --experimental-strip-types --test frontend/tests/native-call-stage*.test.mjs
+      - run: node --experimental-strip-types --test frontend/tests/native-call-stage*.test.mjs frontend/tests/outgoing-call-start.test.mjs
   lease:
     runs-on: ubuntu-latest
     timeout-minutes: 10

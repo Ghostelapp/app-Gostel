@@ -3,6 +3,7 @@ import { Platform, StyleSheet } from 'react-native';
 import { useAuth } from './auth';
 import { api } from './api';
 import { randomUUID } from 'expo-crypto';
+import { startOutgoingCall } from './outgoingCallStart';
 import { useCallEngine, type CallSessionParams, type CallEngineSnapshot } from './useCallEngine';
 
 type Context = {
@@ -84,14 +85,16 @@ export function CallEngineProvider({ children }: { children: React.ReactNode }) 
     const ticket = Symbol('dial');
     dialing.current = ticket;
     try {
-      const { data } = await api.post('/calls/start', { conversation_id: conversationId, mode, call_id: randomUUID() }, { timeout: 10000 });
-      if (liveAccount.current !== account || dialing.current !== ticket ||
-          data?.caller_id !== account || data?.conversation_id !== conversationId ||
-          typeof data.id !== 'string' || !data.id || data.ended_at) throw new Error('Call unavailable');
-      const next = { id: data.id, role: 'caller', conversation_id: conversationId };
-      dialing.current = null;
-      if (!start(next)) throw new Error('Call unavailable');
-      return next;
+      return await startOutgoingCall(randomUUID(), conversationId, account, mode, {
+        post: (path, payload, options) => api.post(path, payload, options),
+        isCurrent: () => liveAccount.current === account && dialing.current === ticket,
+        claim: next => {
+          dialing.current = null;
+          const claimed = start(next);
+          if (!claimed) dialing.current = ticket;
+          return claimed;
+        },
+      });
     } finally { if (dialing.current === ticket) dialing.current = null; }
   }, [account, enabled, start]);
   const owns = useCallback((id: string) =>
