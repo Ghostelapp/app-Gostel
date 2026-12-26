@@ -14,6 +14,9 @@ def verify(root, manifest):
     files = document.get("files")
     if not isinstance(files, dict) or not files:
         raise ValueError("Release manifest must pin source files")
+    pinned_modules = {name for name in files if Path(name).suffix == ".py" and Path(name).parent == Path(".")}
+    if {path.name for path in base.glob("*.py")} != pinned_modules:
+        raise ValueError("Release source module inventory changed")
     for name, digest in files.items():
         relative = Path(name)
         path = (base / relative).resolve(strict=True)
