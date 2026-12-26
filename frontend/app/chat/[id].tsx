@@ -68,7 +68,8 @@ import {
   E2EE_UNAVAILABLE_TEXT,
   decryptAttachmentForUser,
   decryptMessageForUser,
-  decryptMessagesForUser,
+  decryptConversationHistory,
+  legacyHistoryOnly,
   E2EEAttachmentPayload,
   E2EEPayload,
   encryptAttachmentForConversation,
@@ -94,6 +95,7 @@ type Message = {
   e2ee_attachment?: E2EEAttachmentPayload | null;
   e2ee_version?: number | null;
   e2ee_decrypted?: boolean;
+  legacy_unverified?: boolean;
   attachment_id?: string | null;
   duration_ms?: number | null;
   expires_at?: string | null;
@@ -110,6 +112,7 @@ type Conversation = {
   encrypted: boolean;
   e2ee_ready?: boolean;
   e2ee_protocol?: string;
+  legacy_messages_read_only?: boolean;
   disappear_seconds?: number | null;
   avatar?: string | null;
 };
@@ -227,6 +230,8 @@ export default function ChatScreen() {
 
   const [conv, setConv] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [archiveScope, setArchiveScope] = useState<string | null>(null);
+  const showArchive = !!user?.id && archiveScope === `${user.id}:${id}`;
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -301,7 +306,7 @@ export default function ChatScreen() {
       ]);
       if (user?.id) await assertMLSProtocol(user.id, c.data);
       setConv(c.data);
-      const history = await decryptMessagesForUser<Message>(m.data, user?.id);
+      const history = await decryptConversationHistory<Message>(m.data, user?.id, { ...c.data, id }, showArchive);
       if (c.data.e2ee_protocol === 'mls-v1' && user?.id) {
         const current = await messagesMLS(user.id, id);
         setMessages([...history, ...current]);
@@ -311,7 +316,7 @@ export default function ChatScreen() {
     } finally {
       setLoading(false);
     }
-  }, [id, user?.id]);
+  }, [id, user?.id, showArchive]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
@@ -413,9 +418,9 @@ export default function ChatScreen() {
     useCallback(
       (msg: any) => {
         if (msg?.type === 'mls:event' && msg.data?.conversation_id === id) { void load(); return; }
-        if (conv?.e2ee_protocol === 'mls-v1') return;
-        if (conv?.e2ee_protocol !== 'mls-v1' && msg?.type === 'message' && msg.data?.conversation_id === id) {
-          decryptMessageForUser<Message>(msg.data, user?.id).then((displayMessage) => {
+        if (!conv || legacyHistoryOnly(conv)) return;
+        if (msg?.type === 'message' && msg.data?.conversation_id === id) {
+          decryptMessageForUser<Message>({ ...msg.data, e2ee_version: 1, legacy_unverified: true }, user?.id).then((displayMessage) => {
             setMessages((prev) => {
               if (prev.find((m) => m.id === displayMessage.id)) return prev;
               return [...prev, displayMessage];
@@ -479,7 +484,7 @@ export default function ChatScreen() {
           );
         }
       },
-      [id, scrollToLatest, user?.id, conv?.e2ee_protocol, load]
+      [id, scrollToLatest, user?.id, conv, load]
     )
   );
 
@@ -509,10 +514,10 @@ export default function ChatScreen() {
         if (user?.id) await assertMLSProtocol(user.id, current);
         setConv(current);
         const { data } = await api.get(`/conversations/${id}/messages`);
-        const history = await decryptMessagesForUser<Message>(data, user?.id);
+        const history = await decryptConversationHistory<Message>(data, user?.id, { ...current, id }, showArchive);
         const decrypted = current.e2ee_protocol === 'mls-v1' && user?.id ? [...history, ...await messagesMLS(user.id, id)] : history;
         setMessages((prev) => {
-          if (current.e2ee_protocol === 'mls-v1') return messageSignature(prev) === messageSignature(decrypted) ? prev : decrypted;
+          if (legacyHistoryOnly(current)) return messageSignature(prev) === messageSignature(decrypted) ? prev : decrypted;
           // Merge: keep optimistic ones; replace by id if server has newer copy
           const byId = new Map(prev.map((m) => [m.id, m]));
           decrypted.forEach((m) => byId.set(m.id, m));
@@ -526,7 +531,7 @@ export default function ChatScreen() {
       }
     }, CHAT_POLL_MS);
     return () => clearInterval(t);
-  }, [id, user?.id]);
+  }, [id, user?.id, showArchive]);
 
   const sendMessage = async (
     content: string,
@@ -543,6 +548,7 @@ export default function ChatScreen() {
         Alert.alert(t('common.error'), t('chat.e2e_required'));
         return false;
       }
+      if (legacyHistoryOnly(conv) && conv.e2ee_protocol !== 'mls-v1') throw new Error(t('chat.mls_required_for_messages'));
       await assertMLSProtocol(user.id, conv);
       if (!(await ensureTrustedEncryption())) return false;
       if (conv.e2ee_protocol === 'mls-v1') {
@@ -572,7 +578,7 @@ export default function ChatScreen() {
         payload.e2ee_attachment = e2eeAttachment;
       }
       const { data } = await api.post('/messages', payload);
-      const displayMessage = await decryptMessageForUser<Message>(data, user?.id);
+      const displayMessage = await decryptMessageForUser<Message>({ ...data, e2ee_version: 1, legacy_unverified: true }, user?.id);
       setMessages((prev) => [...prev, displayMessage]);
       // Play a subtle "sent" sound for outgoing messages
       import('../../src/sounds')
@@ -596,6 +602,7 @@ export default function ChatScreen() {
       Alert.alert(t('common.error'), t('chat.e2e_required'));
       throw new Error(E2EE_KEY_BLOCKED);
     }
+    if (legacyHistoryOnly(conv) && conv.e2ee_protocol !== 'mls-v1') throw new Error(t('chat.mls_required_for_messages'));
     if (!(await ensureTrustedEncryption())) {
       throw new Error(E2EE_KEY_BLOCKED);
     }
@@ -812,6 +819,7 @@ export default function ChatScreen() {
 
   const react = async (msg: Message, emoji: string) => {
     try {
+      if (legacyHistoryOnly(conv) && msg.e2ee_version !== 2) throw new Error('Archived messages are read-only');
       if (conv?.e2ee_protocol === 'mls-v1' && user?.id && id) {
         if (msg.e2ee_version !== 2) throw new Error('Archived messages are read-only');
         const active = !(msg.reactions?.[emoji] || []).includes(user.id);
@@ -820,7 +828,7 @@ export default function ChatScreen() {
         setMessages(prev => [...prev.filter(m => m.e2ee_version !== 2), ...current]); return;
       }
       const { data } = await api.post(`/messages/${msg.id}/reactions`, { emoji });
-      const verified = await decryptMessageForUser<Message>(data, user?.id);
+      const verified = await decryptMessageForUser<Message>({ ...data, e2ee_version: 1, legacy_unverified: true }, user?.id);
       setMessages((prev) => prev.map((m) => (m.id === msg.id ? verified : m)));
     } catch (e) {
       Alert.alert('Error', formatApiErrorDetail(e));
@@ -893,17 +901,17 @@ export default function ChatScreen() {
           <TouchableOpacity
             testID={`message-${item.id}`}
             activeOpacity={0.85}
-            onLongPress={() => openMessageActions(item)}
+            onLongPress={legacyHistoryOnly(conv) && item.e2ee_version !== 2 ? undefined : () => openMessageActions(item)}
             style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleOther]}
           >
-            {conv?.e2ee_protocol === 'mls-v1' && item.e2ee_version !== 2 && <Text style={styles.senderName}>{t('chat.mls_legacy_archive')}</Text>}
+            {item.legacy_unverified && <Text style={[styles.senderName, { color: theme.colors.warning }]}>{t('chat.mls_legacy_unverified')}</Text>}
             <MessageBody msg={item} isMine={isMine} />
             <View style={styles.bubbleMeta}>
-              <Lock
+              {!item.legacy_unverified && <Lock
                 color={isMine ? '#ffffffaa' : theme.colors.primary}
                 size={9}
                 strokeWidth={2.5}
-              />
+              />}
               {countdown && (
                 <View
                   style={[
@@ -1051,6 +1059,8 @@ export default function ChatScreen() {
   const keyChanged = changedMemberIds.length > 0;
   const keyChangedNames = keyChanged ? getMemberNames(changedMemberIds) : '';
   const e2eeTrusted = e2eeReady && e2eeTrust?.trusted === true;
+  const archiveOnly = legacyHistoryOnly(conv);
+  const requiresMLS = archiveOnly && conv?.e2ee_protocol !== 'mls-v1';
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -1190,7 +1200,7 @@ export default function ChatScreen() {
         <FlatList
           ref={listRef}
           testID="messages-list"
-          data={messages}
+          data={archiveOnly ? messages.filter(m => (m.e2ee_version === 2 && !m.legacy_unverified) || showArchive) : messages}
           keyExtractor={(m) => m.id}
           renderItem={renderMessage}
           contentContainerStyle={styles.msgList}
@@ -1238,6 +1248,9 @@ export default function ChatScreen() {
                   </Text>
                 </View>
               )}
+              {archiveOnly && <TouchableOpacity style={styles.encNotice} onPress={() => setArchiveScope(showArchive ? null : `${user?.id}:${id}`)}>
+                <Text style={[styles.encNoticeText, { color: theme.colors.warning }]}>{t(showArchive ? 'chat.mls_hide_archive' : 'chat.mls_show_archive')}</Text>
+              </TouchableOpacity>}
               <CallHistoryBanner conversationId={id || ''} />
             </>
           }
@@ -1276,7 +1289,8 @@ export default function ChatScreen() {
           </View>
         )}
 
-        {!recording && (
+        {requiresMLS && <TouchableOpacity style={styles.encNotice} onPress={() => router.push(`/chat-security/${id}` as any)}><Text style={styles.encNoticeText}>{t('chat.mls_required_for_messages')}</Text></TouchableOpacity>}
+        {!recording && !requiresMLS && (
           <View style={[styles.composer, { paddingBottom: 10 + insets.bottom }]}>
             <TouchableOpacity
               testID="attach-button"
@@ -1560,7 +1574,7 @@ function MessageBody({ msg, isMine }: { msg: Message; isMine: boolean }) {
   if (msg.kind === 'file' && msg.attachment_id) {
     return <FileCard msg={msg} isMine={isMine} />;
   }
-  return <LinkedMessageText content={msg.content} isMine={isMine} />;
+  return msg.legacy_unverified ? <Text style={[styles.bubbleText, isMine ? styles.bubbleTextMine : styles.bubbleTextOther]}>{msg.content}</Text> : <LinkedMessageText content={msg.content} isMine={isMine} />;
 }
 
 function LinkedMessageText({ content, isMine }: { content: string; isMine: boolean }) {

@@ -77,9 +77,12 @@ def request_digest(payload):
 
 
 class MLSDelivery:
-    def __init__(self, db, authenticate, rate_limit, blocked_check, broadcast, enabled=False, notify=None):
+    def __init__(self, db, authenticate, rate_limit, blocked_check, broadcast, enabled=False, notify=None, require_mls_for_messages=False):
         self.db = db
         self.enabled = enabled
+        if require_mls_for_messages and not enabled:
+            raise RuntimeError("MLS_REQUIRE_FOR_MESSAGES requires MLS_ENABLED=true")
+        self.require_mls_for_messages = require_mls_for_messages
         self.notify = notify
         self.rate_limit = rate_limit
         self.blocked_check = blocked_check
@@ -95,7 +98,7 @@ class MLSDelivery:
 
         @self.router.get("/capabilities")
         async def capabilities(user=auth):
-            return {"enabled": self.enabled, "protocol": PROTOCOL, "immutable_roster": True}
+            return {"enabled": self.enabled, "protocol": PROTOCOL, "immutable_roster": True, "require_mls_for_messages": self.require_mls_for_messages}
 
         @self.router.get("/session", dependencies=gate)
         async def binding(user=auth):
@@ -267,7 +270,13 @@ class MLSDelivery:
                 return {"revoked": True}
             return await self.transaction(txn)
 
+    def assert_legacy_write_allowed(self, conversation):
+        if self.require_mls_for_messages or conversation.get("e2ee_protocol") == PROTOCOL:
+            raise HTTPException(409, "MLS required for new messages; legacy history is read-only")
+
     async def insert_legacy_message(self, conversation_id, message):
+        # Enforce at the storage boundary too, including future callers.
+        self.assert_legacy_write_allowed({})
         if not self.enabled:
             # Enabling MLS requires draining old workers before the cluster-wide
             # feature switch. A disabled deployment never initializes MLS rooms.

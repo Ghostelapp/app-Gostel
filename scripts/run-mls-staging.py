@@ -49,7 +49,7 @@ if (backend / '.env').exists(): raise SystemExit('Unexpected .env in staging cop
 env = {key: os.environ[key] for key in ('PATH', 'HOME', 'TMPDIR', 'LANG') if key in os.environ}
 env.update(MONGO_URL='mongodb://127.0.0.1:28794/?replicaSet=ghostel_staging', DB_NAME='ghostel_mls_staging',
     JWT_SECRET=secret['jwt'], ADMIN_EMAIL='staging-admin@example.com', ADMIN_PASSWORD=secret['admin'],
-    DEMO_EMAIL='staging-demo@example.com', DEMO_PASSWORD=secret['demo'], MLS_ENABLED='true',
+    DEMO_EMAIL='staging-demo@example.com', DEMO_PASSWORD=secret['demo'], MLS_ENABLED='true', MLS_REQUIRE_FOR_MESSAGES='true',
     SUPPORT_CONTACT_API_URL='http://127.0.0.1:18794/staging-support-disabled',
     APP_NAME='Ghostel Staging', CORS_ORIGINS='http://127.0.0.1:19006,http://localhost:19006',
     PYTHONUNBUFFERED='1')
