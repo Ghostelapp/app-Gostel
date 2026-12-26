@@ -41,6 +41,7 @@ def run():
         if len(values) > count:
             outcome = values[-1]
             if outcome.get('status') != 'PASS': raise RuntimeError(str(outcome))
+            if outcome.get('engine') != 'native': raise RuntimeError('Expected the native MLS engine')
             return outcome
         time.sleep(1)
     raise RuntimeError('Native diagnostic timed out; inspect staging app logs')
@@ -48,5 +49,5 @@ first = run()
 sim('terminate', device['udid'], bundle)
 second = run()
 if second['persistedRuns'] != first['persistedRuns'] + 1: raise RuntimeError('Native state did not survive process restart')
-print(json.dumps({'status':'PASS', 'checks':['native WebView/WASM exchange', 'SQLite + SecureStore persistence', 'process restart'], 'platform': second['platform'], 'bytes': second['bytes'], 'persistedRuns': second['persistedRuns']}))
+print(json.dumps({'status':'PASS', 'checks':['native Rust/Swift exchange', 'SQLite + SecureStore persistence', 'process restart'], 'platform': second['platform'], 'engine': second['engine'], 'bytes': second['bytes'], 'persistedRuns': second['persistedRuns']}))
 sim('terminate', device['udid'], bundle)

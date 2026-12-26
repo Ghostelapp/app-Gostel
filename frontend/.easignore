@@ -27,3 +27,10 @@ tests/
 ../.cache/
 ../tools/signal-prototype/
 ../crypto/**/target/
+
+# Private local signing credentials.
+credentials/
+credentials.json
+*.jks
+*.p12
+android/keystore.properties

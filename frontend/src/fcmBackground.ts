@@ -23,6 +23,7 @@
  *     enter this call-notification path.
  */
 import { AppState, Platform } from 'react-native';
+import { normalizeCallControlAction } from './callControlAction';
 
 type FcmDataMessage = {
   data?: Record<string, string>;
@@ -146,13 +147,18 @@ function _isCallControlPayload(data?: Record<string, string>): boolean {
 async function _handleCallControlPayload(data: Record<string, string>): Promise<void> {
   const callId = data.call_id || '';
   if (!callId) return;
-  const action = String(data.call_control_action || data.status || data.type).toLowerCase().replace(/^call:/, '');
-  const { wasCallLocallyAccepted } = require('./incomingCallStore');
-  const acceptedElsewhere = action === 'accepted' && !(await wasCallLocallyAccepted(callId));
+  const action = normalizeCallControlAction(data.call_control_action || data.status || data.type);
+  if (!action) return;
+  const { getPendingIncomingCall, wasCallLocallyAccepted } = require('./incomingCallStore');
+  const pending = await getPendingIncomingCall().catch(() => null);
+  const wasRinging = pending?.id === callId;
+  // Acceptance belongs to the call, not necessarily this device. A headless
+  // task must not manufacture a terminal state while answer/route is racing.
+  const locallyAccepted = action === 'accepted' && Boolean(await wasCallLocallyAccepted(callId).catch(() => false));
   try {
-    if (action !== 'accepted' || acceptedElsewhere) {
+    if (action !== 'accepted') {
       const { cacheTerminatedCallId } = require('./callState');
-      await cacheTerminatedCallId(callId, acceptedElsewhere ? 'ENDED' : action || 'ENDED');
+      await cacheTerminatedCallId(callId, action);
     }
     const {
       clearPendingIncomingCall,
@@ -178,17 +184,19 @@ async function _handleCallControlPayload(data: Record<string, string>): Promise<
   }
   try {
     const { endIncomingCallNative } = require('./callkeep');
-    if (action !== 'accepted' || acceptedElsewhere) {
+    if (action !== 'accepted') {
       endIncomingCallNative(callId);
       const { clearActiveCallState } = require('./callState');
       await clearActiveCallState(callId);
     }
+    // The authenticated provider resolves accepted-by-other-device using the
+    // actor and local answer state; never end native audio on accepted here.
   } catch {
     /* native iOS cleanup is best-effort */
   }
   try {
     const sounds = require('./sounds');
-    await sounds.stopRingtone?.();
+    if (wasRinging && !locallyAccepted) await sounds.stopRingtone?.();
   } catch {
     /* sound cleanup is best-effort */
   }

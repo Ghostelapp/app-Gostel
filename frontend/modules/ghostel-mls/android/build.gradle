@@ -1,0 +1,30 @@
+apply plugin: 'com.android.library'
+apply plugin: 'expo-module-gradle-plugin'
+
+group = 'app.ghostel.mls'
+version = '0.1.0'
+def requiredAbis = (rootProject.findProperty('reactNativeArchitectures') ?: 'armeabi-v7a,arm64-v8a,x86,x86_64').split(',')
+
+android {
+    namespace 'app.ghostel.mls'
+    defaultConfig {
+        minSdkVersion 24
+        versionCode 1
+        versionName '0.1.0'
+        testApplicationId 'app.ghostel.mls.check'
+        testInstrumentationRunner 'app.ghostel.mls.NativeMLSCheckInstrumentation'
+        ndk { abiFilters(*requiredAbis) }
+        consumerProguardFiles 'consumer-rules.pro'
+    }
+}
+
+tasks.register('verifyNativeMLS') {
+    doLast {
+        requiredAbis.each { abi ->
+            if (!file("src/main/jniLibs/${abi}/libghostel_mls_jni.so").isFile()) {
+                throw new GradleException("Missing GhostelMLS library for ${abi}. Run: node ../scripts/build-native-mls.cjs android ${requiredAbis.join(',')}")
+            }
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn 'verifyNativeMLS' }

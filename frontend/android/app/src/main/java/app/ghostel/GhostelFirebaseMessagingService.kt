@@ -35,7 +35,7 @@ class GhostelFirebaseMessagingService : FirebaseMessagingService() {
     val callerId = data["caller_id"].orEmpty()
     val callerName = data["caller_name"].orEmpty()
       .ifBlank { data["sender_name"].orEmpty().ifBlank { "ghostel.app" } }
-    if (callId.isBlank() || callerId.isBlank()) return
+    if (callId.isBlank() || callerId.isBlank() || GhostelActiveCallService.suppressIncoming(callId)) return
 
     try {
       val intent = IncomingCallIntentSecurity.protect(this, Intent(this, MainActivity::class.java).apply {
@@ -53,6 +53,10 @@ class GhostelFirebaseMessagingService : FirebaseMessagingService() {
 
       wakeScreenBriefly()
       showFullScreenCallNotification(callId, callerName, intent)
+      if (GhostelActiveCallService.suppressIncoming(callId)) {
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(notificationId(callId))
+        return
+      }
       openActivityIfLockedOrScreenOff(intent)
       Log.i(TAG, "ANDROID_FCM_INCOMING_CALL_RECEIVED callId=$callId")
     } catch (e: Exception) {
@@ -69,15 +73,15 @@ class GhostelFirebaseMessagingService : FirebaseMessagingService() {
   private fun handleCallControl(data: Map<String, String>) {
     val callId = data["call_id"].orEmpty()
     if (callId.isBlank()) return
-    val action = data["call_control_action"].orEmpty()
+    val action = GhostelCallLifecycle.controlAction(data["call_control_action"].orEmpty()
       .ifBlank { data["status"].orEmpty() }
-      .ifBlank { data["type"].orEmpty() }
+      .ifBlank { data["type"].orEmpty() }) ?: return
     try {
       val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+      GhostelActiveCallService.applyControl(this, callId, action)
       nm.cancel(notificationId(callId))
-      if (action != "accepted" || data["locally_accepted"].orEmpty() != "true") {
-        stopService(Intent(this, GhostelActiveCallService::class.java))
-      }
+      // Acceptance silences only the incoming alert, never the active media.
+      // A terminal control may stop only the matching native service lease.
       Log.i(TAG, "Call control handled action=$action callId=$callId")
     } catch (e: Exception) {
       Log.w(TAG, "Call control handling failed callId=$callId", e)

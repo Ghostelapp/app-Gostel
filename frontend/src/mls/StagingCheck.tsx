@@ -1,12 +1,12 @@
 // Explicit diagnostic route for staging builds only. Uses synthetic identities,
-// the real WASM transport and the platform vault; never logs keys or user data.
+// the real platform transport and vault; never logs keys or user data.
 import React, { useEffect, useState } from 'react';
 import { Platform, ScrollView, Text } from 'react-native';
 import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
 import { invokeMLS } from './runtime';
 import { withVault } from './vault';
-import { b64 } from './encoding';
+import { b64, utf8 } from './encoding';
 import { recordStagingCheck } from './stagingDiagnostics';
 import type { Vault } from './types';
 
@@ -50,11 +50,11 @@ async function check() {
   const added = await command(users[0], { op: 'add', conversation, packages: [pkg], roster });
   await command(users[0], { op: 'accept', conversation, roster });
   await command(users[1], { op: 'join', conversation, welcome: added.welcome, roster });
-  const body = 'Synthetic native MLS exchange '.repeat(1800);
+  const body = 'Synthetic native MLS exchange zażółć 👻 日本語 '.repeat(1000);
   const message = await command(users[0], { op: 'encrypt', conversation, body, roster });
   const received = await command(users[1], { op: 'receive', conversation, message, roster });
   if (received.body !== body) throw new Error('Native MLS exchange mismatch');
-  return { status: 'PASS', platform: Platform.OS, persistedRuns: Math.min(alice.runs, bob.runs), bytes: body.length };
+  return { status: 'PASS', platform: Platform.OS, engine: Platform.OS === 'web' ? 'wasm' : 'native', persistedRuns: Math.min(alice.runs, bob.runs), bytes: utf8(body).length };
 }
 export default function StagingMLSCheck({ hidden = false }: { hidden?: boolean } = {}) {
   const [result, setResult] = useState('Running native MLS/storage check…');

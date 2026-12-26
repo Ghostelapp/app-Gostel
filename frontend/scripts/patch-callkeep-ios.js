@@ -47,6 +47,28 @@ if (!source.includes(endRingback)) {
   if (!source.includes(endAction)) throw new Error('CallKeep end action changed');
   source = source.replace(endAction, endAction + '\n' + endRingback);
 }
+const journalMarker = '// Ghostel: pre-JS CallKit action journal.';
+if (!source.includes(journalMarker)) {
+  const implementation = '@implementation RNCallKeep';
+  const module = 'RCT_EXPORT_MODULE()';
+  const answer = '[self sendEventWithNameWrapper:RNCallKeepPerformAnswerCallAction body:@{ @"callUUID": [action.callUUID.UUIDString lowercaseString] }];';
+  const end = '[self sendEventWithNameWrapper:RNCallKeepPerformEndCallAction body:@{ @"callUUID": [action.callUUID.UUIDString lowercaseString] }];';
+  const reportEnd = '[RNCallKeep endCallWithUUID: uuidString reason:reason];';
+  for (const anchor of [implementation, module, answer, end, reportEnd]) {
+    if (source.split(anchor).length !== 2) throw new Error('CallKeep native journal anchor changed; review patch');
+  }
+  source = source.replace(implementation, fs.readFileSync(path.join(__dirname, 'callkeep-action-journal.m.txt'), 'utf8') + '\n' + implementation);
+  source = source.replace(module, module + '\n\n' + fs.readFileSync(path.join(__dirname, 'callkeep-action-journal-exports.m.txt'), 'utf8'));
+  source = source.replace(answer, `if (!GhostelRecordAction(action.callUUID, action.UUID, @"answer")) {
+        [action fail];
+        return;
+    }
+    [self sendEventWithNameWrapper:RNCallKeepPerformAnswerCallAction body:@{ @"callUUID": [action.callUUID.UUIDString lowercaseString], @"ghostelJournaled": @YES }];`);
+  source = source.replace(end, `BOOL ghostelJournaled = GhostelRecordAction(action.callUUID, action.UUID, @"end");
+    [self sendEventWithNameWrapper:RNCallKeepPerformEndCallAction body:@{ @"callUUID": [action.callUUID.UUIDString lowercaseString], @"ghostelJournaled": @(ghostelJournaled) }];`);
+  // Programmatic remote termination must not leave a pending native answer.
+  source = source.replace(reportEnd, '(void)GhostelForgetAnswer(uuidString);\n    ' + reportEnd);
+}
 return source;
 }
 
@@ -57,3 +79,4 @@ if (require.main === module) {
   console.log('[patch-callkeep-ios] CallKit audio ownership and routing patch applied');
 }
 module.exports = { patchCallKeepIos };
+

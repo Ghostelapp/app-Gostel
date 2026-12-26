@@ -24,6 +24,7 @@ import { useTranslation } from 'react-i18next';
 import Avatar from '../../src/Avatar';
 import { useAuth } from '../../src/auth';
 import { api, formatApiErrorDetail } from '../../src/api';
+import { useCallEngineContext } from '../../src/CallEngineProvider';
 import { theme } from '../../src/theme';
 import { useBadges } from '../../src/badges';
 
@@ -76,6 +77,7 @@ function formatDuration(sec?: number): string {
 export default function CallsScreen() {
   const { user } = useAuth();
   const router = useRouter();
+  const { dial } = useCallEngineContext();
   const { t } = useTranslation();
   const { refresh: refreshBadges } = useBadges();
   const [calls, setCalls] = useState<CallRow[]>([]);
@@ -182,11 +184,8 @@ export default function CallsScreen() {
     if (callingBackId) return;
     setCallingBackId(call.id);
     try {
-      const { data } = await api.post('/calls/start', {
-        conversation_id: call.conversation_id,
-        mode: call.mode || 'audio',
-      });
-      router.push(`/call/${data.id}?role=caller&conversation_id=${call.conversation_id}`);
+      const params = await dial(call.conversation_id, call.mode || 'audio');
+      router.push({ pathname: '/call/[id]', params });
     } catch (e) {
       Alert.alert(t('calls.call_failed'), formatApiErrorDetail(e));
     } finally {
@@ -481,3 +480,4 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 });
+

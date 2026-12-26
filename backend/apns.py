@@ -24,18 +24,34 @@ _AUTH_CACHE: dict[str, Any] = {
 }
 
 
-def _configuration() -> tuple[str, str, str, str, bool]:
+def _configuration(environment: str | None = None) -> tuple[str, str, str, str, bool]:
+    legacy_sandbox = os.environ.get("APNS_USE_SANDBOX", "false").strip().lower() == "true"
+    key_path = os.environ.get("APNS_KEY_PATH", "").strip()
+    key_id = os.environ.get("APNS_KEY_ID", "").strip()
+    use_sandbox = legacy_sandbox
+    if environment is not None:
+        if environment not in ("sandbox", "production"):
+            raise ValueError("Invalid APNs environment")
+        use_sandbox = environment == "sandbox"
+        prefix = f"APNS_{environment.upper()}_"
+        explicit_path = os.environ.get(prefix + "KEY_PATH", "").strip()
+        explicit_id = os.environ.get(prefix + "KEY_ID", "").strip()
+        if explicit_path or explicit_id:
+            key_path, key_id = explicit_path, explicit_id
+        elif use_sandbox != legacy_sandbox:
+            # Never send a topic/environment-scoped key to the other endpoint.
+            key_path, key_id = "", ""
     return (
-        os.environ.get("APNS_KEY_PATH", "").strip(),
-        os.environ.get("APNS_KEY_ID", "").strip(),
+        key_path,
+        key_id,
         os.environ.get("APNS_TEAM_ID", "").strip(),
         os.environ.get("APNS_BUNDLE_ID", "app.ghostel").strip(),
-        os.environ.get("APNS_USE_SANDBOX", "false").strip().lower() == "true",
+        use_sandbox,
     )
 
 
-def is_configured() -> bool:
-    key_path, key_id, team_id, bundle_id, _ = _configuration()
+def is_configured(environment: str | None = None) -> bool:
+    key_path, key_id, team_id, bundle_id, _ = _configuration(environment)
     return bool(
         key_path
         and key_id
@@ -45,8 +61,8 @@ def is_configured() -> bool:
     )
 
 
-def _authorization_header() -> str:
-    key_path, key_id, team_id, _, _ = _configuration()
+def _authorization_header(environment: str | None = None) -> str:
+    key_path, key_id, team_id, _, _ = _configuration(environment)
     configuration = (key_path, key_id, team_id)
     now = time.time()
     if (
@@ -113,15 +129,16 @@ async def send_voip_push(
     *,
     token: str,
     data: dict[str, Any],
+    environment: str | None = None,
 ) -> dict[str, Any]:
-    key_path, key_id, team_id, bundle_id, use_sandbox = _configuration()
-    if not all((key_path, key_id, team_id, bundle_id)):
+    key_path, key_id, team_id, bundle_id, use_sandbox = _configuration(environment)
+    if not is_configured(environment):
         return {"ok": False, "error": "APNS_NOT_CONFIGURED"}
 
     endpoint = "api.sandbox.push.apple.com" if use_sandbox else "api.push.apple.com"
     call_id = str(data.get("call_id") or data.get("message_id") or "")
     headers = {
-        "authorization": _authorization_header(),
+        "authorization": _authorization_header(environment),
         "apns-topic": os.environ.get("APNS_VOIP_TOPIC", f"{bundle_id}.voip"),
         "apns-push-type": "voip",
         "apns-priority": "10",

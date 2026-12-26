@@ -70,3 +70,12 @@ def test_call_control_push_is_silent_data_only():
     assert "notification" not in message["android"]
     assert message["apns"]["headers"]["apns-push-type"] == "background"
     assert message["apns"]["payload"]["aps"] == {"content-available": 1}
+
+
+def test_apple_custom_sound_is_a_bundled_filename_without_critical_entitlement():
+    for is_call, sound in ((True, "ringtone"), (False, "message"), (False, "notification")):
+        payload = build_message(token="test-token", title="ghostel.app", body="Test", sound=sound, is_call=is_call)
+        aps = payload["message"]["apns"]["payload"]["aps"]
+        assert aps["sound"] == f"{sound}.wav"
+        assert aps["interruption-level"] == "time-sensitive"
+        assert "critical" not in aps

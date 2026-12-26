@@ -156,6 +156,12 @@ export default function LoginScreen() {
               )}
             </TouchableOpacity>
 
+            <Link href="/(auth)/forgot-password" asChild>
+              <TouchableOpacity testID="forgot-password-link" style={styles.linkBtn}>
+                <Text style={styles.linkAccent}>{t('passwords.forgot')}</Text>
+              </TouchableOpacity>
+            </Link>
+
             <Link href="/(auth)/register" asChild>
               <TouchableOpacity testID="goto-register-button" style={styles.linkBtn}>
                 <Text style={styles.linkText}>

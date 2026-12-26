@@ -28,6 +28,7 @@ from ws_manager import WSManager
 from push_privacy import private_push
 from request_limits import RequestBodyLimit
 from mls_delivery import MLSDelivery, PROTOCOL as MLS_PROTOCOL
+from password_recovery import PasswordService, password_router, credential_version, credential_state_router
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
@@ -146,6 +147,7 @@ def create_access_token(
     email: str,
     *,
     session_id: Optional[str] = None,
+    auth_version: int = 0,
 ) -> tuple[str, str, datetime, str]:
     jti = str(uuid.uuid4())
     expires_at = now_utc() + timedelta(days=7)
@@ -157,6 +159,7 @@ def create_access_token(
         "type": "access",
         "jti": jti,
         "sid": sid,
+        "auth_version": auth_version,
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALG), jti, expires_at, sid
 
@@ -205,6 +208,7 @@ async def persist_user_session(
                 "user_id": user["id"],
                 "email": user.get("email"),
                 "token_jti": token_jti,
+                "auth_version": credential_version(user),
                 "device_label": meta["device_label"],
                 "user_agent": meta["user_agent"],
                 "ip_hash": meta["ip_hash"],
@@ -309,6 +313,7 @@ def user_push_targets(u: dict) -> list[dict]:
                 "device_model": entry.get("device_model") or "",
                 "os_version": entry.get("os_version") or "",
                 "source": entry.get("source") or "",
+                "apns_environment": entry.get("apns_environment") if entry.get("apns_environment") in ("sandbox", "production") else None,
                 "registered_at": entry.get("registered_at") or "",
             }
         )
@@ -709,6 +714,8 @@ async def get_current_user(request: Request) -> dict:
     user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0})
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
+    if int(payload.get("auth_version") or 0) != credential_version(user):
+        raise HTTPException(status_code=401, detail="Password changed. Sign in again.")
     user["_auth_jti"] = jti
     user["_auth_sid"] = session_id
     return user
@@ -826,6 +833,7 @@ class UploadIn(BaseModel):
 
 
 class PushTokenIn(BaseModel):
+    apns_environment: Optional[Literal["sandbox", "production"]] = None
     token: str = Field(min_length=4, max_length=500)
     platform: Literal["ios", "android", "web"] = "web"
     # Accepts both raw Expo-style names ('android'/'ios') and explicit names
@@ -932,7 +940,7 @@ async def register(payload: RegisterIn, request: Request):
         "access_token": token,
         "token_type": "bearer",
         "session_id": session_id,
-        "user": public_user(user_doc),
+        "user": {**public_user(user_doc), "auth_version": credential_version(user_doc)},
     }
 
 
@@ -980,7 +988,7 @@ async def login(payload: LoginIn, request: Request):
         {"$set": {"last_seen": now_utc().isoformat(), "status": "online"}},
     )
     await db.login_attempts.delete_many({"identifier": identifier})
-    token, jti, expires_at, session_id = create_access_token(user["id"], user["email"])
+    token, jti, expires_at, session_id = create_access_token(user["id"], user["email"], auth_version=credential_version(user))
     await persist_user_session(
         user,
         request,
@@ -992,7 +1000,7 @@ async def login(payload: LoginIn, request: Request):
         "access_token": token,
         "token_type": "bearer",
         "session_id": session_id,
-        "user": public_user(user),
+        "user": {**public_user(user), "auth_version": credential_version(user)},
     }
 
 
@@ -1016,6 +1024,7 @@ async def me(user: dict = Depends(get_current_user)):
     data["blocked_user_ids"] = user.get("blocked_user_ids") or []
     data["save_call_history"] = bool(user.get("save_call_history", True))
     data["session_id"] = user.get("_auth_sid")
+    data["auth_version"] = credential_version(user)
     return data
 
 
@@ -3440,6 +3449,8 @@ async def register_push_token(payload: PushTokenIn, user: dict = Depends(get_cur
         "source": (payload.source or "").strip()[:80],
         "registered_at": now_utc().isoformat(),
     }
+    if token_type == "voip" and payload.apns_environment is not None:
+        token_entry["apns_environment"] = payload.apns_environment
     # A push token identifies one physical app install. If a user logs out and
     # signs into another account on the same phone, move that phone to the new
     # account instead of ringing both accounts.
@@ -3957,7 +3968,7 @@ async def _send_push_to_members(member_ids, sender_id, conv, msg):
         if voip_recipients:
             from apns import is_configured as apns_is_configured, send_voip_push
 
-            if apns_is_configured():
+            if any(apns_is_configured(r.get("apns_environment")) for r in voip_recipients):
                 async with httpx.AsyncClient(http2=True, timeout=10) as apns_client:
                     for r in voip_recipients:
                         token = r["token"]
@@ -3965,6 +3976,7 @@ async def _send_push_to_members(member_ids, sender_id, conv, msg):
                             apns_client,
                             token=token,
                             data=common_data,
+                            environment=r.get("apns_environment"),
                         )
                         if result.get("ok"):
                             voip_ok += 1
@@ -4463,6 +4475,13 @@ def redact_call_device_ids(call: dict) -> dict:
     return {key: value for key, value in call.items() if key not in {"callerDeviceId", "calleeDeviceId", "_active_conversation_id"}}
 
 
+async def call_start_aborted(call_id: str, user: dict) -> bool:
+    return bool(await db.call_start_cancellations.find_one({
+        "call_id": call_id, "user_id": user["id"], "session_id": user.get("_auth_sid") or "",
+        "expires_at": {"$gt": now_utc()},
+    }, {"_id": 1}))
+
+
 @api.post("/calls/start")
 async def start_call(payload: CallStartIn, user: dict = Depends(get_current_user)):
     await enforce_rate_limit(
@@ -4501,6 +4520,8 @@ async def start_call(payload: CallStartIn, user: dict = Depends(get_current_user
             requested_call_id = str(uuid.UUID(requested_call_id))
         except ValueError:
             requested_call_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"ghostel:{user['id']}:{requested_call_id}"))
+        if await call_start_aborted(requested_call_id, user):
+            raise HTTPException(409, detail="Call start was cancelled")
         existing = await db.calls.find_one(
             {"id": requested_call_id, "caller_id": user["id"], "conversation_id": conv["id"]},
             {"_id": 0},
@@ -4597,6 +4618,11 @@ async def start_call(payload: CallStartIn, user: dict = Depends(get_current_user
         raise HTTPException(status_code=409, detail="A call is already active in this conversation")
     call.pop("_id", None)
     call.pop("_active_conversation_id", None)
+
+    # Cancellation can arrive before insert, while this request awaits Mongo.
+    if await call_start_aborted(call_id, user):
+        await _finish_call(call_id, user, "end")
+        raise HTTPException(409, detail="Call start was cancelled")
 
     # notify other members
     await broadcast_to_members(
@@ -5301,6 +5327,27 @@ async def decline_call(call_id: str, user: dict = Depends(get_current_user)):
     return await _finish_call(call_id, user, "decline")
 
 
+@api.post("/calls/{call_id}/abort-start")
+async def abort_call_start(call_id: str, user: dict = Depends(get_current_user)):
+    await enforce_rate_limit("call-start-abort", user["id"], limit=90, window_seconds=600)
+    try:
+        canonical = str(uuid.UUID(call_id))
+    except ValueError:
+        raise HTTPException(400, detail="Invalid call identifier")
+    if canonical != call_id:
+        raise HTTPException(400, detail="Invalid call identifier")
+    key = {"call_id": call_id, "user_id": user["id"], "session_id": user.get("_auth_sid") or ""}
+    await db.call_start_cancellations.update_one(key, {"$set": {
+        **key, "expires_at": now_utc() + timedelta(days=1),
+    }}, upsert=True)
+    call = await db.calls.find_one({"id": call_id}, {"_id": 0})
+    if not call:
+        return {"cancelled": True, "pending_start": True}
+    if call.get("caller_id") != user["id"] or (call.get("callerDeviceId") and call["callerDeviceId"] != user.get("_auth_sid")):
+        raise HTTPException(403, detail="Call belongs to another device")
+    return await _finish_call(call_id, user, "end")
+
+
 @api.post("/calls/{call_id}/cancel")
 async def cancel_call(call_id: str, user: dict = Depends(get_current_user)):
     return await _finish_call(call_id, user, "cancel")
@@ -5621,7 +5668,7 @@ async def toggle_mute_conversation(
 async def websocket_session_active(user_id: str, session_id: str) -> bool:
     session = await db.user_sessions.find_one(
         {"id": session_id, "user_id": user_id},
-        {"_id": 0, "revoked_at": 1, "expires_at": 1},
+        {"_id": 0, "revoked_at": 1, "expires_at": 1, "auth_version": 1},
     )
     if not session or session.get("revoked_at"):
         return False
@@ -5633,7 +5680,8 @@ async def websocket_session_active(user_id: str, session_id: str) -> bool:
             return False
     if not isinstance(expires_at, datetime) or ensure_utc(expires_at) <= now_utc():
         return False
-    return bool(await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1}))
+    user = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, "auth_version": 1})
+    return bool(user and credential_version(session) == credential_version(user))
 
 
 ws_manager = WSManager(websocket_session_active)
@@ -5848,6 +5896,22 @@ mls_delivery = MLSDelivery(
     broadcast_to_members, enabled=os.environ.get("MLS_ENABLED", "false").lower() == "true", notify=_notify_mls_message,
 )
 api.include_router(mls_delivery.router)
+async def invalidate_password_sessions(user_id: str, new_version: int, reason: str) -> None:
+    old_sessions = {"user_id": user_id, "$or": [
+        {"auth_version": {"$lt": new_version}}, {"auth_version": {"$exists": False}}]}
+    await db.user_sessions.update_many(old_sessions, {"$set": {
+        "revoked_at": now_utc().isoformat(), "revoked_reason": reason}})
+    sessions = await db.user_sessions.find(old_sessions, {"id": 1}).to_list(1000)
+    await asyncio.gather(*(ws_manager.revoke_session(user_id, session["id"]) for session in sessions))
+
+
+password_service = PasswordService(db, hash_password=hash_password, verify_password=verify_password,
+                                   invalidate_sessions=invalidate_password_sessions)
+api.include_router(password_router(password_service, get_current_user=get_current_user,
+                                  rate_limit=enforce_rate_limit, client_ip=client_ip))
+api.include_router(credential_state_router(db))
+
+
 app.include_router(api)
 
 _cors_raw = os.environ.get("CORS_ORIGINS", "").strip()
@@ -5909,10 +5973,14 @@ async def _ensure_indexes() -> None:
             },
         ),
         ("calls", "conversation_id", {}),
+        ("call_start_cancellations", [("call_id", 1), ("user_id", 1), ("session_id", 1)], {"unique": True}),
+        ("call_start_cancellations", "expires_at", {"expireAfterSeconds": 0}),
         ("call_signals", [("call_id", 1), ("to", 1), ("created_at", 1)], {}),
         ("call_signals", [("call_id", 1), ("from", 1), ("to", 1), ("signal_id", 1)], {"unique": True}),
         ("login_attempts", "at", {}),
         ("login_attempts", "expires_at", {"expireAfterSeconds": 0}),
+        ("password_resets", "token_hash", {"unique": True}),
+        ("password_resets", "expires_at", {"expireAfterSeconds": 0}),
         ("rate_limits", "key", {"unique": True}),
         ("rate_limits", "expires_at", {"expireAfterSeconds": 0}),
         ("revoked_tokens", "jti", {"unique": True}),
@@ -6000,19 +6068,7 @@ async def on_startup():
         },
         label=f"admin {admin_email}",
     )
-    # If the admin already exists but its password no longer matches the env,
-    # rotate the hash so the env stays authoritative.
-    try:
-        existing_admin = await db.users.find_one({"email": admin_email})
-        if existing_admin and not verify_password(
-            admin_password, existing_admin["password_hash"]
-        ):
-            await db.users.update_one(
-                {"email": admin_email},
-                {"$set": {"password_hash": hash_password(admin_password)}},
-            )
-    except Exception as e:
-        logger.warning(f"Admin password rotation skipped: {e!r}")
+    # Environment passwords seed new accounts only; user password changes survive restarts.
 
     # Seed a demo user for testing
     demo_email = os.environ.get("DEMO_EMAIL", "demo@silentel.app").lower()

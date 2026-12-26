@@ -248,7 +248,8 @@ def build_message(
             "collapse_key": str_data.get("call_id") or "incoming_call",
             "direct_boot_ok": True,
         }
-        # iOS: VoIP-style alert with critical sound to bypass silent/DND.
+        # iOS fallback alert. Native incoming calls use PushKit/CallKit.
+        # Critical alerts require a separate Apple entitlement, which this app does not have.
         apns_block = {
             "headers": {
                 "apns-priority": "10",
@@ -257,16 +258,8 @@ def build_message(
             "payload": {
                 "aps": {
                     "alert": {"title": title, "body": body},
-                    "sound": (
-                        {
-                            "name": f"{sound}.wav" if sound != "default" else "default",
-                            "critical": 1,
-                            "volume": 1.0,
-                        }
-                        if sound != "default"
-                        else "default"
-                    ),
-                    "interruption-level": "critical",
+                    "sound": f"{sound}.wav" if sound != "default" else "default",
+                    "interruption-level": "time-sensitive",
                     "content-available": 1,
                 },
             },
@@ -296,15 +289,7 @@ def build_message(
             "payload": {
                 "aps": {
                     "alert": {"title": title, "body": body},
-                    "sound": (
-                        {
-                            "name": f"{sound}.wav" if sound != "default" else "default",
-                            "critical": 0,
-                            "volume": 1.0,
-                        }
-                        if sound != "default"
-                        else "default"
-                    ),
+                    "sound": f"{sound}.wav" if sound != "default" else "default",
                     "interruption-level": "time-sensitive",
                     "content-available": 0,
                 },

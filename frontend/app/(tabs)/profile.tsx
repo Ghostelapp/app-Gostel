@@ -348,6 +348,14 @@ export default function ProfileScreen() {
         <Text style={styles.sectionLabel}>Security</Text>
         <View style={styles.menuCard}>
           <MenuRow
+            icon={<KeyRound color={theme.colors.primary} size={18} strokeWidth={1.8} />}
+            label={t('passwords.change')}
+            value=""
+            onPress={() => router.push('/settings/change-password')}
+            testID="menu-change-password"
+          />
+          <Divider />
+          <MenuRow
             icon={<Smartphone color={theme.colors.primary} size={18} strokeWidth={1.8} />}
             label={t('profile.app_lock')}
             value={pinSet ? t('common.on') : t('common.off')}

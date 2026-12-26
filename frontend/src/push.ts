@@ -14,6 +14,7 @@ const PUSH_DEVICE_ID_STORAGE_KEY = 'ghostel_push_device_id_v1';
 const IOS_FCM_RETRY_DELAYS_MS = [0, 300, 900, 1_800, 3_000];
 
 type PushRegistration = {
+  apns_environment?: 'sandbox' | 'production';
   token: string;
   token_type: string;
   source: string;
@@ -216,6 +217,7 @@ export async function registerPushNotificationsAsync(): Promise<string | null> {
           token: voipToken,
           token_type: 'voip',
           source: 'pushkit',
+          apns_environment: process.env.EXPO_PUBLIC_APNS_ENVIRONMENT === 'production' ? 'production' : 'sandbox',
         });
       }
 
@@ -315,6 +317,7 @@ export async function registerPushNotificationsAsync(): Promise<string | null> {
             device_model: diag.device_model,
             os_version: diag.os_version,
             source: entry.source,
+            apns_environment: entry.apns_environment,
           });
           registered.push(entry);
         } catch (error: any) {
@@ -438,11 +441,8 @@ export function subscribeToNotificationTaps(
           const { showIncomingCallFromPush } = require('./incomingCallStore');
           showIncomingCallFromPush(data).catch(() => {});
         } catch {
-          const conv = data.conversation_id || '';
-          const caller = data.caller_id || '';
-          router.push(
-            `/call/${data.call_id}?role=callee${conv ? `&conversation_id=${conv}` : ''}${caller ? `&caller_id=${caller}` : ''}`,
-          );
+          // Opening a notification is not consent to answer a call.
+          // The authenticated incoming-call provider will recover the invite.
         }
       } else if (screen === 'chat' && data.conversation_id) {
         router.push(`/chat/${data.conversation_id}`);
@@ -469,3 +469,4 @@ export function subscribeToNotificationTaps(
     return () => {};
   }
 }
+

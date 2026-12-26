@@ -1,0 +1,93 @@
+// Ghostel: pre-JS CallKit action journal. Only UUIDs, action and time are stored.
+// This code runs in the existing CXProvider delegate, never creates a provider.
+static const NSInteger GhostelJournalLimit = 16;
+static const NSTimeInterval GhostelJournalTTL = 90.0;
+
+static NSURL *GhostelJournalURL(void) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSURL *support = [[fm URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask] firstObject];
+    if (!support) return nil;
+    NSURL *directory = [support URLByAppendingPathComponent:@"GhostelCallActions" isDirectory:YES];
+    if (![fm createDirectoryAtURL:directory withIntermediateDirectories:YES
+                       attributes:@{NSFileProtectionKey: NSFileProtectionCompleteUntilFirstUserAuthentication}
+                            error:nil]) return nil;
+    if (![directory setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil]) return nil;
+    return [directory URLByAppendingPathComponent:@"pending.json"];
+}
+
+// nil means inaccessible/corrupt, not an empty queue. Never overwrite an unreadable journal.
+static NSMutableArray<NSDictionary *> *GhostelReadActions(NSURL *url) {
+    if (!url) return nil;
+    if (![[NSFileManager defaultManager] fileExistsAtPath:url.path]) return [NSMutableArray array];
+    NSData *data = [NSData dataWithContentsOfURL:url options:0 error:nil];
+    if (!data) return nil;
+    id raw = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![raw isKindOfClass:[NSArray class]]) return nil;
+    NSMutableArray *events = [NSMutableArray array];
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    for (id event in (NSArray *)raw) {
+        if (![event isKindOfClass:[NSDictionary class]]) continue;
+        NSString *cid = event[@"call_id"];
+        NSString *eid = event[@"event_id"];
+        NSString *kind = event[@"action"];
+        NSNumber *created = event[@"created_at"];
+        if (![cid isKindOfClass:[NSString class]] || ![[NSUUID alloc] initWithUUIDString:cid] ||
+            ![eid isKindOfClass:[NSString class]] || ![[NSUUID alloc] initWithUUIDString:eid] ||
+            ![created isKindOfClass:[NSNumber class]] ||
+            !([kind isEqual:@"answer"] || [kind isEqual:@"end"])) continue;
+        NSTimeInterval age = now - created.doubleValue;
+        if (age >= 0 && age <= GhostelJournalTTL && events.count < GhostelJournalLimit) [events addObject:event];
+    }
+    return events;
+}
+
+static BOOL GhostelWriteActions(NSURL *url, NSArray *events) {
+    if (!url || !events) return NO;
+    NSData *data = [NSJSONSerialization dataWithJSONObject:events options:0 error:nil];
+    return data && [data writeToURL:url options:(NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication) error:nil];
+}
+
+static BOOL GhostelRecordAction(NSUUID *call, NSUUID *event, NSString *kind) {
+    if (!call || !event) return NO;
+    @synchronized([RNCallKeep class]) {
+        NSURL *url = GhostelJournalURL();
+        NSMutableArray<NSDictionary *> *events = GhostelReadActions(url);
+        if (!events) return NO;
+        NSString *cid = call.UUIDString.lowercaseString;
+        NSString *eid = event.UUIDString.lowercaseString;
+        for (NSDictionary *old in events) {
+            if ([old[@"event_id"] isEqual:eid]) return YES;
+            if ([old[@"call_id"] isEqual:cid] && [old[@"action"] isEqual:@"end"] && [kind isEqual:@"answer"]) return YES;
+        }
+        NSIndexSet *sameCall = [events indexesOfObjectsPassingTest:^BOOL(NSDictionary *old, NSUInteger idx, BOOL *stop) {
+            return [old[@"call_id"] isEqual:cid];
+        }];
+        [events removeObjectsAtIndexes:sameCall];
+        if (events.count >= GhostelJournalLimit) {
+            // End can displace an old answer, never another terminal action.
+            if (![kind isEqual:@"end"]) return NO;
+            NSUInteger index = [events indexOfObjectPassingTest:^BOOL(NSDictionary *old, NSUInteger idx, BOOL *stop) {
+                return [old[@"action"] isEqual:@"answer"];
+            }];
+            if (index == NSNotFound) return NO;
+            [events removeObjectAtIndex:index];
+        }
+        [events addObject:@{@"call_id": cid, @"event_id": eid, @"action": kind,
+                            @"created_at": @([[NSDate date] timeIntervalSince1970])}];
+        return GhostelWriteActions(url, events);
+    }
+}
+
+static BOOL GhostelForgetAnswer(NSString *callID) {
+    @synchronized([RNCallKeep class]) {
+        NSURL *url = GhostelJournalURL();
+        NSMutableArray<NSDictionary *> *events = GhostelReadActions(url);
+        if (!events) return NO;
+        NSIndexSet *matches = [events indexesOfObjectsPassingTest:^BOOL(NSDictionary *old, NSUInteger idx, BOOL *stop) {
+            return [old[@"call_id"] isEqual:callID.lowercaseString] && [old[@"action"] isEqual:@"answer"];
+        }];
+        if (matches.count == 0) return YES;
+        [events removeObjectsAtIndexes:matches];
+        return GhostelWriteActions(url, events);
+    }
+}

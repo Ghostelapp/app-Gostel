@@ -1,0 +1,11 @@
+# Review corrections — 2026-12-26
+
+The owner explicitly authorized fixing, merging and deploying the four review findings.
+
+- Website credentials are now encrypted in `auth_sessions`, keyed by a random browser session ID shared by its access/refresh JWTs. Both paths verify that exact core API session. Core session revocation cannot be bypassed by another browser login. Logout revokes only the matching browser/upstream session. Old website cookies must sign in again; startup removes the obsolete account-wide encrypted token. Device encryption keys and user messages are untouched.
+- Invalid current-password/TOTP reauthentication returns HTTP 400 to the website form instead of entering its HTTP 401 refresh/logout interceptor.
+- Outgoing calls preserve a UUID across an ambiguous start response. Failure/local ownership rejection sends an authenticated `abort-start` request with bounded retries. The API stores an expiring cancellation marker scoped to user and device session, rejects a cancelled start before insertion and rechecks after insertion before announcing it. Already-created calls are ended only by their original caller/device. Without network connectivity, cancellation remains best effort until delivery or the normal ring timeout.
+- Landing downloads follow the public Release Center record, including rollbacks; bundled URLs cover missing/unsafe metadata. GitHub APK fallback updates the asset and version together. The old production Release Center Android record still points at test build 63 and must be replaced with a verified release record before deploying this restored selection logic.
+- Next mobile artifacts: Android 1.4.57 (65), iOS 1.4.57 (77). A server deployment alone does not update installed native apps. The existing public Android signing identity and Apple app identity are retained.
+
+Validation before release: 33 isolated API/website password/session/start-cancellation tests; 51 offline Python security/call tests; 41 native call/dial Node tests; 34 client/security/config Node tests; 3 release-selection tests. All 162 passed. TypeScript and the production website build passed. Tests use synthetic data and mocked/in-memory services. GitHub Actions remains blocked by the account billing restriction previously reported; it cannot substitute for these completed local checks.

@@ -44,7 +44,7 @@ def handlers():
     env = dict(Optional=Optional, db=db, HTTPException=HTTPException, DuplicateKeyError=DuplicateKeyError,
                CallStartIn=object, CallStateUpdateIn=object, enforce_rate_limit=AsyncMock(),
                ensure_direct_conversation_not_blocked=AsyncMock(),
-               expire_stale_ringing_calls_for_user=AsyncMock(),
+               expire_stale_ringing_calls_for_user=AsyncMock(), call_start_aborted=AsyncMock(return_value=False),
                require_conversation_e2ee_ready=AsyncMock(return_value=[
                    {"id": "caller", "e2ee_public_key": "caller-key"},
                    {"id": "callee", "e2ee_public_key": "callee-key"},

@@ -17,6 +17,7 @@ object IncomingCallIntentSecurity {
     return provided.isNotBlank() && provided == token(context)
   }
 
+  @Synchronized
   private fun token(context: Context): String {
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     prefs.getString(TOKEN_KEY, null)?.let { return it }

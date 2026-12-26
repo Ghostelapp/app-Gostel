@@ -2,6 +2,28 @@
  * Polish translations for ghostel.app.
  */
 export default {
+  passwords: {
+    "forgot": "Nie pamiętasz hasła?",
+    "recover": "Odzyskaj hasło",
+    "change": "Zmień hasło",
+    "email": "Adres e-mail konta",
+    "send": "Wyślij link",
+    "sent": "Jeśli konto z tym adresem istnieje, wyślemy link ważny przez 15 minut. Sprawdź też spam.",
+    "intro": "Wyślemy jednorazowy link do ustawienia nowego hasła.",
+    "current": "Obecne hasło",
+    "new": "Nowe hasło",
+    "confirm": "Powtórz nowe hasło",
+    "hint": "Minimum 8 znaków, maksymalnie 72 bajty UTF-8. Po zmianie wszystkie sesje zostaną wylogowane. Klucze szyfrowania na tym urządzeniu pozostaną zachowane.",
+    "mismatch": "Hasła muszą być jednakowe.",
+    "length": "Hasło musi mieć co najmniej 8 znaków i nie więcej niż 72 bajty UTF-8.",
+    "success": "Hasło zmienione. Zaloguj się ponownie.",
+    "totp": "Kod z aplikacji uwierzytelniającej",
+    "back": "Wróć do logowania",
+    "failed": "Nie udało się wykonać operacji. Spróbuj ponownie.",
+    "expired": "Link jest nieprawidłowy lub wygasł. Poproś o nowy.",
+    "set": "Ustaw nowe hasło",
+    "resetHint": "Link jest jednorazowy. Jeśli masz włączone 2FA, potrzebny będzie kod z aplikacji uwierzytelniającej."
+},
   common: {
     save: 'Zapisz',
     cancel: 'Anuluj',

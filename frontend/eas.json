@@ -16,7 +16,8 @@
         "simulator": false
       },
       "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "https://api.ghostel.app"
+        "EXPO_PUBLIC_BACKEND_URL": "https://api.ghostel.app",
+        "EXPO_PUBLIC_APNS_ENVIRONMENT": "sandbox"
       }
     },
     "preview": {
@@ -26,7 +27,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "https://api.ghostel.app"
+        "EXPO_PUBLIC_BACKEND_URL": "https://api.ghostel.app",
+        "EXPO_PUBLIC_APNS_ENVIRONMENT": "production"
       }
     },
     "ios-simulator": {
@@ -65,20 +67,22 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "https://api.ghostel.app"
+        "EXPO_PUBLIC_BACKEND_URL": "https://api.ghostel.app",
+        "EXPO_PUBLIC_APNS_ENVIRONMENT": "production"
       }
     },
     "ios-testflight": {
       "extends": "ios-production-firebase",
       "distribution": "store",
-      "autoIncrement": true,
+      "autoIncrement": false,
       "environment": "production",
       "env": {
         "APP_VARIANT": "production",
         "EXPO_PUBLIC_APP_VARIANT": "production",
         "EXPO_PUBLIC_MLS_SELF_TEST": "0",
         "EXPO_STAGING_NO_PUSH": "0",
-        "EXPO_SKIP_FIREBASE_IOS": "0"
+        "EXPO_SKIP_FIREBASE_IOS": "0",
+        "EXPO_PUBLIC_APNS_ENVIRONMENT": "production"
       }
     },
     "staging": {

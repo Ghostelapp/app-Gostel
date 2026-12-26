@@ -1,0 +1,22 @@
+// Ghostel: peek is non-destructive; ACK removes only the original event UUID.
+RCT_EXPORT_METHOD(ghostelPeekActions:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject) {
+    @synchronized([RNCallKeep class]) {
+        NSMutableArray *events = GhostelReadActions(GhostelJournalURL());
+        if (!events) { reject(@"E_GHOSTEL_JOURNAL", @"Call action journal unavailable", nil); return; }
+        resolve(events);
+    }
+}
+
+RCT_EXPORT_METHOD(ghostelAckAction:(NSString *)eventID resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject) {
+    @synchronized([RNCallKeep class]) {
+        NSURL *url = GhostelJournalURL();
+        NSMutableArray<NSDictionary *> *events = GhostelReadActions(url);
+        if (!events) { reject(@"E_GHOSTEL_JOURNAL", @"Call action journal unavailable", nil); return; }
+        NSIndexSet *matches = [events indexesOfObjectsPassingTest:^BOOL(NSDictionary *old, NSUInteger idx, BOOL *stop) {
+            return [old[@"event_id"] isEqual:eventID];
+        }];
+        [events removeObjectsAtIndexes:matches];
+        if (!GhostelWriteActions(url, events)) { reject(@"E_GHOSTEL_JOURNAL", @"Call action journal write failed", nil); return; }
+        resolve(@YES);
+    }
+}
