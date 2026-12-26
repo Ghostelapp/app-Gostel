@@ -273,7 +273,7 @@ Test backendu:
 ```bash
 cd ~/apps/app-Gostel/backend
 . .venv/bin/activate
-python -m uvicorn server:app --host 127.0.0.1 --port 8000 --ws-max-size 65536 --ws-max-queue 8
+python -m uvicorn server:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1 --ws-max-size 65536 --ws-max-queue 8
 ```
 
 W drugim terminalu:
@@ -305,7 +305,7 @@ After=network.target docker.service
 User=ghostel
 WorkingDirectory=/home/ghostel/apps/app-Gostel/backend
 EnvironmentFile=/home/ghostel/apps/app-Gostel/backend/.env
-ExecStart=/home/ghostel/apps/app-Gostel/backend/.venv/bin/python -m uvicorn server:app --host 127.0.0.1 --port 8000 --ws-max-size 65536 --ws-max-queue 8
+ExecStart=/home/ghostel/apps/app-Gostel/backend/.venv/bin/python -m uvicorn server:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1 --ws-max-size 65536 --ws-max-queue 8
 Restart=always
 RestartSec=5
 
@@ -437,7 +437,14 @@ Utworz konfiguracje:
 sudo nano /etc/nginx/sites-available/ghostel
 ```
 
-Wklej i zmien domeny, jesli masz inne:
+Przed utworzeniem vhostow zainstaluj wspolne naglowki z repozytorium (z katalogu `app-Gostel`):
+
+```bash
+sudo install -m 0644 frontend/deploy/ghostel-hsts-map.conf /etc/nginx/conf.d/ghostel-hsts-map.conf
+sudo install -m 0644 frontend/deploy/snippets/ghostel-security-headers.conf /etc/nginx/snippets/ghostel-security-headers.conf
+```
+
+Wklej i zmien domeny, jesli masz inne. Ponizsza konfiguracja zaklada bezposredni Nginx bez CDN przed nim; przy CDN najpierw skonfiguruj zaufane adresy real-IP i blokade bezposredniego dostepu do origin. Nie ufaj naglowkom klienta.
 
 ```nginx
 server {
@@ -446,6 +453,8 @@ server {
 
     root /home/ghostel/apps/GhostelAPPweb/frontend/build;
     index index.html;
+    server_tokens off;
+    include /etc/nginx/snippets/ghostel-security-headers.conf;
 
     location / {
         try_files $uri /index.html;
@@ -455,13 +464,15 @@ server {
 server {
     listen 80;
     server_name api.ghostel.app;
+    server_tokens off;
 
     location / {
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # Direct public edge: discard caller-supplied forwarding headers.
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -471,13 +482,15 @@ server {
 server {
     listen 80;
     server_name panel-api.ghostel.app;
+    server_tokens off;
 
     location / {
         proxy_pass http://127.0.0.1:8001;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # Direct public edge: discard caller-supplied forwarding headers.
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 }
@@ -679,6 +692,8 @@ sudo chown -R www-data:www-data /var/www/ghostel-web-app
 Dodaj konfiguracje Nginx:
 
 ```bash
+sudo install -m 0644 deploy/ghostel-hsts-map.conf /etc/nginx/conf.d/ghostel-hsts-map.conf
+sudo install -m 0644 deploy/snippets/ghostel-security-headers.conf /etc/nginx/snippets/ghostel-security-headers.conf
 sudo cp deploy/app.ghostel.app.nginx /etc/nginx/sites-available/ghostel-web-app
 sudo ln -s /etc/nginx/sites-available/ghostel-web-app /etc/nginx/sites-enabled/ghostel-web-app
 sudo nginx -t

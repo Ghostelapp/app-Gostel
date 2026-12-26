@@ -1,0 +1,21 @@
+name: Web security configuration checks
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'frontend/deploy/**'
+      - 'tests/test_nginx_security.py'
+      - '.github/workflows/web-security-check.yml'
+permissions:
+  contents: read
+jobs:
+  nginx-headers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y nginx
+      - run: REQUIRE_NGINX=1 python tests/test_nginx_security.py -v

@@ -84,12 +84,9 @@ def ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
 
 
 def client_ip(request: Request) -> str:
-    peer = request.client.host if request.client else ""
-    if peer in {"127.0.0.1", "::1"}:
-        forwarded = request.headers.get("x-forwarded-for", "")
-        if forwarded:
-            return forwarded.split(",", 1)[0].strip()
-    return peer or "unknown"
+    # Uvicorn resolves forwarded addresses only from explicitly trusted proxies.
+    # Never re-parse client-controlled headers here, even for a loopback peer.
+    return (request.client.host if request.client else None) or "unknown"
 
 
 async def enforce_rate_limit(
