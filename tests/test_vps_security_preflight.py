@@ -1,5 +1,7 @@
 """Exercise read-only release gate with synthetic commands; no network or systemd."""
 import os
+import hashlib
+import json
 import pathlib
 import subprocess
 import tempfile
@@ -9,7 +11,7 @@ SCRIPT = pathlib.Path(__file__).resolve().parents[1] / 'scripts/preflight-vps-se
 
 
 class PreflightTests(unittest.TestCase):
-    def run_preflight(self, failure=''):
+    def run_preflight(self, failure='', artifacts=False):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
             bin_dir = root / 'bin'
@@ -31,6 +33,20 @@ class PreflightTests(unittest.TestCase):
                 python.touch()
                 python.chmod(0o755)
                 env[name] = str(path)
+                if artifacts:
+                    source = path / 'server.py'
+                    source.write_text('operator-verified source')
+                    manifest = root / (name + '.json')
+                    manifest.write_text(json.dumps({'revision': 'a' * 40, 'files': {
+                        'server.py': hashlib.sha256(source.read_bytes()).hexdigest()}}))
+                    env['CORE_MANIFEST' if name == 'APP_ROOT' else 'WEBSITE_MANIFEST'] = str(manifest)
+                    if failure == 'artifact_drift' and name == 'APP_ROOT':
+                        source.write_text('unexpected change')
+                    if failure == 'artifact_missing' and name == 'APP_ROOT':
+                        manifest.unlink()
+            if artifacts:
+                env.update(DEPLOYMENT_LAYOUT='artifacts', CORE_SERVICE='ghostel-api',
+                           WEBSITE_SERVICE='ghostel-website')
             for name in ('WEB_APP_ROOT', 'WEBSITE_STATIC_ROOT', 'BACKUP_ROOT'):
                 path = root / name
                 path.mkdir()
@@ -57,6 +73,19 @@ class PreflightTests(unittest.TestCase):
         result = self.run_preflight('http')
         self.assertEqual(result.returncode, 1)
         self.assertIn('BLOCK https://api.ghostel.app/api/', result.stdout)
+
+    def test_artifact_layout_checks_pinned_sources_without_git(self):
+        result = self.run_preflight('dirty', artifacts=True)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('PASS core release artifact hashes', result.stdout)
+        self.assertNotIn('checkout clean', result.stdout)
+
+    def test_artifact_layout_blocks_drift_or_missing_manifest(self):
+        for failure in ('artifact_drift', 'artifact_missing'):
+            with self.subTest(failure=failure):
+                result = self.run_preflight(failure, artifacts=True)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn('BLOCK core release artifact hashes', result.stdout)
 
 
 if __name__ == '__main__':
