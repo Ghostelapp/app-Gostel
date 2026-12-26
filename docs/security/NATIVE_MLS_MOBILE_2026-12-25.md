@@ -40,16 +40,19 @@ Lokalny APK testowy: `artifacts/native-mls-2026-12-25/Ghostel-native-MLS-test-ar
 Jest podpisany lokalnym kluczem debug, zawiera JS i nie wymaga Metro.
 Nie jest wydaniem sklepowym. SHA-256:
 
-`ad8a915f1a927c4786a42104565d86196c76eeda57fe71604a267548fb73a8ad`
+`325192d0f27cec23bd60a0483c6df82cf552037a6d6e9076cc992a074adfbb0f`
 
 Podpisany build iPhone'a: `.cache/mls-staging-ios-device/Build/Products/Release-iphoneos/GhostelStaging.app`.
 Zainstalowano `app.ghostel.staging` na iPhonie. Po odblokowaniu telefonu
 uruchomiono natywny test dwa razy w nowych procesach. Oba wyniki to `PASS`,
 `engine: native`, 56 000 bajtów Unicode, z licznikiem trwałego stanu 1 → 2.
 Odczytano wyłącznie osobną bazę diagnostyczną, bez kluczy i danych użytkowników.
-Android nie był widoczny w ADB, więc test JNI na fizycznym Androidzie
-oraz testy połączeń iOS ↔ Android, w tym przy zablokowanym ekranie,
-pozostają niewykonane.
+Później tego dnia Samsung SM-G985F (Android 13) został udostępniony przez ADB.
+Osobny fizyczny test JNI przeszedł: 56 000 bajtów, dwa procesy, licznik 1 → 2.
+Poprawiono też zgodność debug/release w standalone APK i potwierdzono jego
+uruchomienie na telefonie, logowanie i rejestrację FCM.
+Aktualny stan push i rozmów opisuje
+[raport urządzeń fizycznych](PHYSICAL_PUSH_CALLS_2026-12-25.md).
 
 Instrukcje buildów i niezależnego testu JNI:
 [runtime natywny](../../crypto/ghostel-mls-native/README.md).

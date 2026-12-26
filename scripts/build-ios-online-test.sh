@@ -7,6 +7,7 @@ export EXPO_NO_DOTENV=1 APP_VARIANT=production EXPO_PUBLIC_APP_VARIANT=productio
 export EXPO_PUBLIC_MLS_SELF_TEST=0 EXPO_STAGING_NO_PUSH=0 EXPO_SKIP_FIREBASE_IOS=0
 export EXPO_REQUIRE_FIREBASE_IOS=1 EXPO_USE_COMMUNITY_AUTOLINKING=1 EXPO_USE_JSC_IOS=1
 export EXPO_PUBLIC_BACKEND_URL=https://api.ghostel.app
+export EXPO_PUBLIC_APNS_ENVIRONMENT=sandbox
 export METRO_CACHE_ROOT="$PWD/.metro-cache/online-test"
 if [[ -d ios && ! -d ios/ghostelapp.xcodeproj ]]; then
   echo 'Preserve the other generated iOS variant before building the online client.' >&2

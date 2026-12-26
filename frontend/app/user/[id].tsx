@@ -39,6 +39,7 @@ import Avatar from '../../src/Avatar';
 import { theme, statusColor } from '../../src/theme';
 import { api, formatApiErrorDetail } from '../../src/api';
 import { useAuth } from '../../src/auth';
+import { useCallEngineContext } from '../../src/CallEngineProvider';
 import { formatLastSeen, isProbablyOnline } from '../../src/presence';
 
 type Profile = {
@@ -74,6 +75,7 @@ export default function UserProfileScreen() {
   const router = useRouter();
   const { t, i18n } = useTranslation();
   const { user: me, refreshUser } = useAuth();
+  const { dial } = useCallEngineContext();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
   const [actionBusy, setActionBusy] = useState(false);
@@ -123,7 +125,8 @@ export default function UserProfileScreen() {
         type: 'direct',
         member_ids: [profile.id],
       });
-      router.push(`/call/new?conversation_id=${conv.id}&direction=outgoing`);
+      const params = await dial(conv.id, 'audio');
+      router.push({ pathname: '/call/[id]', params });
     } catch (e) {
       Alert.alert(t('contacts.cannot_start_call'), formatApiErrorDetail(e));
     }

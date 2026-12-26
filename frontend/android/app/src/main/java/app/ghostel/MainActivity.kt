@@ -7,10 +7,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.content.Intent
+import android.app.KeyguardManager
 import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import java.lang.ref.WeakReference
 
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
@@ -22,6 +24,7 @@ import expo.modules.ReactActivityDelegateWrapper
 class MainActivity : ReactActivity() {
   private var privacyOverlay: View? = null
   private var incomingCallWindowUntilMs: Long = 0L
+  private var incomingCallWindowCallId: String? = null
   private var paused = false
   private val windowHandler = Handler(Looper.getMainLooper())
   private val expireWindow = Runnable { clearIncomingCallWindow() }
@@ -34,6 +37,7 @@ class MainActivity : ReactActivity() {
     // @generated begin expo-splashscreen - expo prebuild (DO NOT MODIFY) sync-f3ff59a738c56c9a6119210cb55f0b613eb8b6af
     SplashScreenManager.registerOnActivity(this)
     // @generated end expo-splashscreen
+    liveActivity = WeakReference(this)
     applyIncomingCallWindowFlags(intent)
     super.onCreate(null)
   }
@@ -108,6 +112,7 @@ class MainActivity : ReactActivity() {
       pendingIncomingCallIntent = Intent(intent)
       pendingIntentExpiresAtMs = SystemClock.elapsedRealtime() + INCOMING_CALL_WINDOW_MS
     }
+    incomingCallWindowCallId = intent.getStringExtra("call_id")
     incomingCallWindowUntilMs = SystemClock.elapsedRealtime() + INCOMING_CALL_WINDOW_MS
     windowHandler.removeCallbacks(expireWindow)
     windowHandler.postDelayed(expireWindow, INCOMING_CALL_WINDOW_MS)
@@ -130,6 +135,13 @@ class MainActivity : ReactActivity() {
     incomingCallWindowUntilMs > SystemClock.elapsedRealtime()
 
   private fun clearIncomingCallWindow() {
+    // Cover React content before withdrawing the call's lock-screen privilege.
+    // The next authenticated resume removes the existing privacy overlay.
+    val keyguard = getSystemService(KEYGUARD_SERVICE) as? KeyguardManager
+    if (incomingCallWindowCallId != null && keyguard?.isKeyguardLocked == true) {
+      addPrivacyOverlay()
+    }
+    incomingCallWindowCallId = null
     incomingCallWindowUntilMs = 0L
     windowHandler.removeCallbacks(expireWindow)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -145,6 +157,7 @@ class MainActivity : ReactActivity() {
   }
 
   override fun onDestroy() {
+    if (liveActivity?.get() === this) liveActivity = null
     windowHandler.removeCallbacks(expireWindow)
     super.onDestroy()
   }
@@ -191,6 +204,15 @@ class MainActivity : ReactActivity() {
   }
 
   companion object {
+    private var liveActivity: WeakReference<MainActivity>? = null
+
+    /** Called on the main thread; a stale end must not close a newer call. */
+    fun closeIncomingCallWindow(callId: String) {
+      val activity = liveActivity?.get() ?: return
+      if (callId.isBlank() || activity.incomingCallWindowCallId != callId) return
+      activity.clearIncomingCallWindow()
+    }
+
     private const val INCOMING_CALL_WINDOW_MS = 2 * 60 * 1000L
     private var pendingIncomingCallIntent: Intent? = null
     private var pendingIntentExpiresAtMs: Long = 0L

@@ -101,7 +101,7 @@ android {
         applicationId 'app.ghostel'
         minSdkVersion = rootProject.ext.minSdkVersion
         targetSdkVersion = rootProject.ext.targetSdkVersion
-        versionCode = 63
+        versionCode = 64
         versionName = "1.4.56"
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
@@ -131,7 +131,9 @@ android {
             initWith debug
             debuggable false
             signingConfig signingConfigs.debug
-            matchingFallbacks = ['debug']
+            // Match the optimized C++ app build to release React Native and
+            // codegen libraries; mixing debug/release Props layouts crashes Fabric.
+            matchingFallbacks = ['release']
             minifyEnabled false
             shrinkResources false
         }

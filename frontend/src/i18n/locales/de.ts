@@ -7,6 +7,28 @@ import en from './en';
 
 export default {
   ...en,
+  passwords: {
+    "forgot": "Passwort vergessen?",
+    "recover": "Passwort wiederherstellen",
+    "change": "Passwort ändern",
+    "email": "E-Mail-Adresse des Kontos",
+    "send": "Link senden",
+    "sent": "Falls ein Konto mit dieser Adresse existiert, senden wir einen Link, der 15 Minuten gültig ist. Prüfe auch den Spamordner.",
+    "intro": "Wir senden einen einmaligen Link zum Festlegen eines neuen Passworts.",
+    "current": "Aktuelles Passwort",
+    "new": "Neues Passwort",
+    "confirm": "Neues Passwort bestätigen",
+    "hint": "Mindestens 8 Zeichen, höchstens 72 UTF-8-Bytes. Alle Sitzungen werden abgemeldet. Die Verschlüsselungsschlüssel auf diesem Gerät bleiben erhalten.",
+    "mismatch": "Die Passwörter müssen übereinstimmen.",
+    "length": "Mindestens 8 Zeichen und höchstens 72 UTF-8-Bytes verwenden.",
+    "success": "Passwort geändert. Bitte erneut anmelden.",
+    "totp": "Authenticator-Code",
+    "back": "Zur Anmeldung",
+    "failed": "Die Anfrage konnte nicht abgeschlossen werden. Bitte erneut versuchen.",
+    "expired": "Dieser Link ist ungültig oder abgelaufen. Fordere einen neuen an.",
+    "set": "Neues Passwort festlegen",
+    "resetHint": "Dieser Link kann nur einmal verwendet werden. Bei aktivierter 2FA wird auch der Authenticator-Code benötigt."
+},
   common: {
     ...en.common,
     save: 'Speichern',

@@ -171,6 +171,9 @@ class GhostelActiveCallService : Service() {
     fun stopForCall(context: Context, callId: String, done: (Boolean) -> Unit = {}) {
       val app = context.applicationContext
       main.post {
+        // Also release the matching lock-screen window when there was no FGS
+        // lease (for example an incoming call cancelled before being answered).
+        MainActivity.closeIncomingCallWindow(callId)
         val ticket = lifecycle.forCall(callId)
         if (ticket == null) { done(false); return@post }
         fail(ticket)

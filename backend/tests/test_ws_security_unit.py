@@ -14,9 +14,12 @@ def validator(db):
     tree = ast.parse((Path(__file__).parents[1] / 'server.py').read_text())
     node = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef)
                 and n.name == 'websocket_session_active')
+    versions = ast.parse((Path(__file__).parents[1] / 'password_recovery.py').read_text())
+    version = next(n for n in versions.body if isinstance(n, ast.FunctionDef)
+                   and n.name == 'credential_version')
     env = dict(db=db, datetime=datetime, now_utc=lambda: datetime.now(timezone.utc),
                ensure_utc=lambda dt: dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc))
-    exec(compile(ast.Module(body=[node], type_ignores=[]), 'server.py', 'exec'), env)
+    exec(compile(ast.Module(body=[version, node], type_ignores=[]), 'server.py', 'exec'), env)
     return env['websocket_session_active']
 
 

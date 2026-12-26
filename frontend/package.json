@@ -21,7 +21,7 @@
     "desktop:pack": "yarn desktop:build:web && electron-builder --dir",
     "desktop:build": "yarn desktop:build:web && electron-builder --win nsis",
     "lint": "expo lint",
-    "postinstall": "node ./scripts/patch-reanimated-android.js && node ./scripts/patch-webrtc.js && node ./scripts/patch-callkeep.js && node ./scripts/patch-callkeep-ios.js && node ./scripts/patch-secure-store-ios.js",
+    "postinstall": "node ./scripts/patch-reanimated-android.js && node ./scripts/patch-webrtc.js && node ./scripts/patch-callkeep.js && node ./scripts/patch-callkeep-ios.js && node ./scripts/patch-voip-push-ios.js && node ./scripts/patch-secure-store-ios.js",
     "ios:prebuild": "npm run mls:build:ios && EXPO_REQUIRE_FIREBASE_IOS=1 EXPO_USE_COMMUNITY_AUTOLINKING=1 EXPO_USE_JSC_IOS=1 expo prebuild --platform ios --no-install",
     "ios:build:testflight": "npx eas-cli build --platform ios --profile ios-testflight",
     "ios:submit:testflight": "npx eas-cli submit --platform ios --profile ios-testflight",

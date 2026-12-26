@@ -2,6 +2,28 @@
  * English translations for ghostel.app.
  */
 export default {
+  passwords: {
+    "forgot": "Forgot password?",
+    "recover": "Recover password",
+    "change": "Change password",
+    "email": "Account email",
+    "send": "Send reset link",
+    "sent": "If an account exists for this email, we will send a link valid for 15 minutes. Check your spam folder too.",
+    "intro": "We will email a one-use link to set a new password.",
+    "current": "Current password",
+    "new": "New password",
+    "confirm": "Confirm new password",
+    "hint": "At least 8 characters, up to 72 UTF-8 bytes. Changing your password signs out all sessions. Encryption keys on this device are preserved.",
+    "mismatch": "Passwords must match.",
+    "length": "Use at least 8 characters and no more than 72 UTF-8 bytes.",
+    "success": "Password changed. Sign in again.",
+    "totp": "Authenticator code",
+    "back": "Back to sign in",
+    "failed": "Unable to complete the request. Please try again.",
+    "expired": "This link is invalid or expired. Request a new one.",
+    "set": "Set new password",
+    "resetHint": "This link can only be used once. If 2FA is enabled, you will also need your authenticator code."
+},
   common: {
     save: 'Save',
     cancel: 'Cancel',
