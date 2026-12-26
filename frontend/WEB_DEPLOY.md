@@ -25,6 +25,21 @@ sudo systemctl reload nginx
 ```
 
 Use the example Nginx configuration from `frontend/deploy/app.ghostel.app.nginx`.
+Install the shared configuration before enabling the vhost (from `frontend/`):
+
+```bash
+sudo install -m 0644 deploy/ghostel-hsts-map.conf /etc/nginx/conf.d/ghostel-hsts-map.conf
+sudo install -m 0644 deploy/snippets/ghostel-security-headers.conf /etc/nginx/snippets/ghostel-security-headers.conf
+sudo nginx -t
+```
+
+The header snippet must also be included in any location with its own
+`add_header`. HSTS is sent only over HTTPS, and deliberately does not cover
+all subdomains. The CSP baseline prevents framing and object embedding without
+restricting scripts, media, WASM, workers or WebSocket. Test actual assets before
+adopting an enforced script/connect policy or COEP. Do not apply a global
+microphone/camera denial to the messenger.
+
 After DNS starts resolving, enable HTTPS:
 
 ```bash

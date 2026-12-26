@@ -5,10 +5,12 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 python3 scripts/check-mls-runtime.py
 python3 -m unittest \
   backend.tests.test_security_audit_unit \
+  backend.tests.test_client_ip_unit \
   backend.tests.test_ws_security_unit \
   backend.tests.test_request_limits_unit \
   backend.tests.test_push_privacy_unit \
   backend.tests.test_call_transitions_unit
+python3 tests/test_nginx_security.py
 node --test tests/security-audit.cjs tests/mls-vault.cjs tests/mls-native-vault.cjs tests/staging-config.cjs frontend/tests/calls.test.cjs
 ./frontend/node_modules/.bin/tsc --noEmit -p frontend/tsconfig.json
 # AGPL evaluation tooling is opt-in and outside the closed-source product.
