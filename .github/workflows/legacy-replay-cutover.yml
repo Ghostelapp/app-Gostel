@@ -18,6 +18,7 @@ jobs:
           node-version: '24'
       - run: pip install -r scripts/requirements-mls-staging.txt
       - run: PYTHONPATH=backend python -m unittest discover -s backend/tests -p 'test_mls_cutover.py' -v
+      - run: python tests/test_mls_cutover_readiness.py -v
       - run: npm ci --prefix frontend --ignore-scripts --legacy-peer-deps --no-audit --no-fund
       - run: node --test tests/security-audit.cjs
       - run: frontend/node_modules/.bin/tsc --noEmit -p frontend/tsconfig.json
@@ -41,5 +42,6 @@ jobs:
           echo "7fc16f46fb10753b982ab03bd9d7dd5920d18d181259f825c2462ca903c55d4d  $RUNNER_TEMP/$archive" | sha256sum --check -
           mkdir -p .cache/mongodb-test
           tar -xzf "$RUNNER_TEMP/$archive" -C .cache/mongodb-test --strip-components=2 "${archive%.tgz}/bin/mongod"
+      - run: MONGOD="$PWD/.cache/mongodb-test/mongod" python tests/test_mls_cutover_readiness.py -v
       - run: python scripts/test-mls-integration.py
       - run: python scripts/run-mls-staging.py --smoke

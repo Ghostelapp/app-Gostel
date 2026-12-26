@@ -61,3 +61,44 @@ stałego rosteru i lokalnej historii (patrz instrukcja cutover PR #8).
   pozostaje do sprawdzenia (wcześniej blokada rozliczeniowa).
 - Testy fizyczne iOS/Android, realny push, CallKit, PushKit, WebRTC/TURN,
   binarne podpisane buildy i niezależny audyt pozostają bramkami produkcji.
+
+## Dodatkowa bramka przed zmianą MongoDB
+
+W inspekcji VPS opisanej w `FLAWPILOT_RELEASE_GATE_2026-12-26.md` wykryto
+MongoDB 7.0.50 standalone. Przygotowano skrypt read-only, który rozróżnia
+standalone, primary replica set oraz topologię sharded wymagającą osobnej
+kontroli. Nie włącza replica setu, nie zmienia indeksów, nie zapisuje danych,
+nie wypisuje adresów URI, identyfikatorów ani szyfrogramów.
+
+Najpierw na VPS (z właściwego checkoutu i uprawnionego środowiska Pythona):
+
+```bash
+python scripts/check-mls-cutover-readiness.py --env-file /ścieżka/do/chronionego.env
+```
+
+Domyślnie odczytywana jest wyłącznie topologia. Na izolowanej **odtworzonej
+kopii** bazy z zatrzymanymi writerami, po osobnym zaplanowaniu migracji
+na replica set, uruchomić:
+
+```bash
+python scripts/check-mls-cutover-readiness.py --env-file /ścieżka/do/staging.env --restored-copy
+```
+
+Skrypt używa tej samej walidacji `wire_digest`, co startup MLS. Wykrywa
+duplikaty identyfikatorów sesji, powtórne szyfrogramy (także cross-room),
+powtórzone klucze sekwencji, błędne istniejące digesty, niezgodne indeksy
+i niepełny limit skanowania. `PENDING` oznacza oczekujące utworzenie indeksu
+lub backfill. `BLOCK` i niezerowy kod końcowy wymagają wyjaśnienia, nigdy
+automatycznego usuwania danych. PASS/PENDING nie uprawniają do włączenia
+produkcji bez faktycznego testu startupu na kopii, backup/restore, podpisanych
+klientów i prób urządzeń. Parametr `--max-rows` jest ograniczeniem audytu
+(100 000 domyślnie), nie filtrem pomijającym historię.
+
+Walidacja: 6 testów izolowanych i 1 test integracyjny z faktycznym MongoDB
+7.0.28 (standalone blokuje, pusta i poprawna replica copy przechodzą,
+duplikat blokuje, wszystkie zdarzenia i indeksy niezmienione). Test integracyjny
+przekazuje `MONGOD` do wskazanego binarium; dodany do istniejącego workflow.
+Dodatkowo potwierdzono wcześniejszy preflight VPS (6/6) i test prawdziwych
+odpowiedzi Nginx (3/3) przy użyciu lokalnej binarki Debian 1.26.3.
+Nie uzyskano aktualnego dostępu SSH w tym środowisku; nie modyfikowano VPS,
+DNS, bazy ani usług i nie scalono PR.
