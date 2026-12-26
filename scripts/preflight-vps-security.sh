@@ -6,6 +6,12 @@ WEBSITE_ROOT="${WEBSITE_ROOT:-$HOME/apps/GhostelAPPweb}"
 WEB_APP_ROOT="${WEB_APP_ROOT:-/var/www/ghostel-web-app}"
 WEBSITE_STATIC_ROOT="${WEBSITE_STATIC_ROOT:-/var/www/ghostel}"
 BACKUP_ROOT="${BACKUP_ROOT:-/var/backups/ghostel}"
+DEPLOYMENT_LAYOUT="${DEPLOYMENT_LAYOUT:-checkout}"
+CORE_SERVICE="${CORE_SERVICE:-ghostel-app}"
+WEBSITE_SERVICE="${WEBSITE_SERVICE:-ghostel-web-api}"
+CORE_PYTHON="${CORE_PYTHON:-$APP_ROOT/backend/.venv/bin/python}"
+WEBSITE_PYTHON="${WEBSITE_PYTHON:-$WEBSITE_ROOT/backend/.venv/bin/python}"
+SCRIPT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 failed=0
 check() {
   local label="$1"; shift
@@ -22,14 +28,23 @@ repo_revision() {
   revision=$(git -C "$2" rev-parse --verify HEAD 2>/dev/null) || return 1
   printf 'INFO %s revision: %s\n' "$1" "$revision"
 }
-check 'core checkout clean' clean_repo "$APP_ROOT"
-repo_revision core "$APP_ROOT" || failed=1
-check 'website checkout clean' clean_repo "$WEBSITE_ROOT"
-repo_revision website "$WEBSITE_ROOT" || failed=1
-check 'core Python environment' test -x "$APP_ROOT/backend/.venv/bin/python"
-check 'website Python environment' test -x "$WEBSITE_ROOT/backend/.venv/bin/python"
-check 'core service active' systemctl is-active --quiet ghostel-app
-check 'website service active' systemctl is-active --quiet ghostel-web-api
+case "$DEPLOYMENT_LAYOUT" in
+  checkout)
+    check 'core checkout clean' clean_repo "$APP_ROOT"
+    repo_revision core "$APP_ROOT" || failed=1
+    check 'website checkout clean' clean_repo "$WEBSITE_ROOT"
+    repo_revision website "$WEBSITE_ROOT" || failed=1
+    ;;
+  artifacts)
+    check 'core release artifact hashes' python3 "$SCRIPT_ROOT/verify-release-files.py" "$APP_ROOT" "${CORE_MANIFEST:-}"
+    check 'website release artifact hashes' python3 "$SCRIPT_ROOT/verify-release-files.py" "$WEBSITE_ROOT" "${WEBSITE_MANIFEST:-}"
+    ;;
+  *) echo 'BLOCK: unsupported DEPLOYMENT_LAYOUT'; exit 1 ;;
+esac
+check 'core Python environment' test -x "$CORE_PYTHON"
+check 'website Python environment' test -x "$WEBSITE_PYTHON"
+check 'core service active' systemctl is-active --quiet "$CORE_SERVICE"
+check 'website service active' systemctl is-active --quiet "$WEBSITE_SERVICE"
 check 'Nginx active' systemctl is-active --quiet nginx
 check 'Nginx configuration valid (run as privileged operator)' nginx -t
 check 'browser app entry exists' test -s "$WEB_APP_ROOT/index.html"

@@ -29,6 +29,32 @@ wyświetla środowiska, plików konfiguracyjnych ani odpowiedzi API. Status
 release, nie są potwierdzeniem faktycznej konfiguracji hosta. PASS nie
 potwierdza skuteczności kopii ani możliwości rollbacku.
 
+### Instalacja z artefaktów na obecnym VPS
+
+Inspekcja 26.12 potwierdziła usługi `ghostel-api` i `ghostel-website`, kod
+w `/opt/ghostel/api` i `/opt/ghostel/website`, bez checkoutów Git w tych
+katalogach. Dla tej instalacji użyć `DEPLOYMENT_LAYOUT=artifacts`, jawnych
+`CORE_SERVICE=ghostel-api`, `WEBSITE_SERVICE=ghostel-website`,
+`CORE_PYTHON=/opt/ghostel/api/.venv/bin/python`,
+`WEBSITE_PYTHON=/opt/ghostel/website/.venv/bin/python`,
+`APP_ROOT=/opt/ghostel/api`, `WEBSITE_ROOT=/opt/ghostel/website`,
+`WEB_APP_ROOT=/var/www/ghostel-production-app` oraz
+`WEBSITE_STATIC_ROOT=/var/www/ghostel-production-website`.
+
+`CORE_MANIFEST` i `WEBSITE_MANIFEST` wskazują chronione manifesty JSON:
+`{"revision":"<pełny SHA commitu>","files":{"server.py":"<SHA-256 pliku>"}}`.
+Operator musi najpierw porównać wszystkie źródła z konkretnym, sprawdzonym
+wydaniem i dopiero zapisać jego manifest; nie zatwierdzać samych aktualnych
+hashy bez ustalenia pochodzenia. Manifest ma obejmować wszystkie wdrożone
+moduły. Skrypt odrzuca brak manifestu, pustą listę, rozbieżne sumy oraz ścieżki
+poza katalogiem wydania. Nie wyłącza kontroli źródeł dla instalacji bez Git.
+Domyślny tryb `checkout` zachowuje dotychczasowe kontrole czystości repo.
+
+Produkcyjny MongoDB 7.0.50 jest standalone, a `MLS_ENABLED` i
+`MLS_REQUIRE_FOR_MESSAGES` są wyłączone. Przejście na MLS wymaga osobnego
+testu odtworzenia bazy, przygotowania replica setu, nowych klientów i testów
+urządzeń. Pozytywny preflight plików/usług nie zastępuje tej bramki.
+
 ## Obowiązkowa kolejność wdrożenia
 
 1. Odblokować CI GitHub; ponowić workflow w obu PR. Potwierdzić aktualną bazę
