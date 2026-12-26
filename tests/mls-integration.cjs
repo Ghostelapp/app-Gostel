@@ -142,3 +142,44 @@ test('revoked login session cannot rebind or revoke MLS devices', async () => {
   c.lib.resetMLSSession('mallory');
   await assert.rejects(c.lib.enrollMLS('mallory'),e=>e.response?.status===401);
 });
+
+test('accepted MLS wire cannot be relabelled, replayed or moved to another room', async () => {
+  const {id,alice,bob}=await setup();
+  await alice.lib.sendMLS('alice',id,{kind:'text',content:'one authentic application event'});
+  const events=await raw(id), last=events.at(-1);
+  const request={device_id:alice.disk.value.device.device_id,request_id:last.id,expected_seq:last.seq-1,epoch:last.epoch,kind:'application',message:last.message};
+  // The actual lost-ACK retry is still idempotent and must return the original event.
+  const upgraded=await fetch(root + '/test/upgrade-wire-index/' + id,{method:'POST',headers:{authorization:'Bearer alice'}});
+  assert.deepEqual(await upgraded.json(),{count:events.length,valid:true});
+  assert.equal((await alice.api.post(`/mls/conversations/${id}/events`,request)).data.id,last.id);
+  const pushes=await fetch(root + '/test/notifications/' + id,{headers:{authorization:'Bearer alice'}});
+  assert.deepEqual(await pushes.json(),{count:1});
+  await assert.rejects(alice.api.post(`/mls/conversations/${id}/events`,{...request,request_id:crypto.randomUUID(),expected_seq:last.seq}),e=>e.response?.status===409);
+  assert.equal((await raw(id)).length,events.length);
+  assert.equal((await bob.lib.messagesMLS('bob',id)).length,1);
+  // Set up another room containing the same enrolled devices, not merely a different request ID.
+  const other=await room();
+  for(const [user,c] of [['alice',alice],['bob',bob]]){
+    const directory=await c.lib.directoryMLS(user,other);
+    await c.lib.approveMLS(user,other,directory.devices.filter(d=>[alice.disk.value.device.device_id,bob.disk.value.device.device_id].includes(d.device_id)));
+  }
+  await alice.lib.initializeMLS('alice',other);
+  const otherEvents=await raw(other), head=otherEvents.at(-1);
+  await assert.rejects(alice.api.post(`/mls/conversations/${other}/events`,{...request,request_id:crypto.randomUUID(),expected_seq:head.seq,epoch:head.epoch}),e=>e.response?.status===409);
+  assert.equal((await raw(other)).length,otherEvents.length);
+  await alice.lib.sendMLS('alice',other,{kind:'text',content:'valid new room message'});
+  assert.equal((await bob.lib.messagesMLS('bob',other))[0].content,'valid new room message');
+});
+
+
+test('relabeled delivery acknowledgment is rejected; exact outbox retry recovers', async () => {
+  const {id,alice,bob}=await setup();
+  alice.faults.relabelApplicationReply=true;
+  await assert.rejects(alice.lib.sendMLS('alice',id,{kind:'text',content:'bound acknowledgment'}),/Invalid MLS delivery acknowledgment/);
+  const stored=await raw(id); assert.equal(stored.length,3);
+  const restored=client('alice',alice.disk);
+  const visible=await restored.lib.messagesMLS('alice',id);
+  assert.equal(visible.length,1); assert.equal(visible[0].conversation_id,id);
+  assert.equal((await raw(id)).length,3);
+  assert.equal((await bob.lib.messagesMLS('bob',id))[0].content,'bound acknowledgment');
+});

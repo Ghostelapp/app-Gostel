@@ -72,6 +72,12 @@ class EventIn(StrictModel):
         return b64(value) if value is not None else value
 
 
+def wire_digest(message):
+    # EventIn enforces canonical base64. Hash the actual wire bytes, not
+    # request metadata, so a change of request/room/sequence cannot hide reuse.
+    return hashlib.sha256(base64.b64decode(b64(message), validate=True)).hexdigest()
+
+
 def request_digest(payload):
     return hashlib.sha256(json.dumps(payload.dict(), sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -182,6 +188,7 @@ class MLSDelivery:
         async def append(conversation_id: str, payload: EventIn, user=auth):
             await rate_limit("mls-event", user["id"], limit=240, window_seconds=60)
             digest = request_digest(payload)
+            wire = wire_digest(payload.message)
             event_id = f"{conversation_id}:{payload.request_id}"
             async def txn(session):
                 conv = await self.conversation(conversation_id, user, session)
@@ -190,7 +197,9 @@ class MLSDelivery:
                 if previous:
                     if previous["digest"] != digest or previous["sender_device_id"] != payload.device_id:
                         raise HTTPException(409, "Idempotency identifier reused with different content")
-                    return self.public_event(previous)
+                    return self.public_event(previous), False
+                if await db.mls_events.find_one({"wire_digest": wire}, {"_id": 1}, session=session):
+                    raise HTTPException(409, "MLS ciphertext already accepted")
                 seq, epoch = conv.get("mls_seq", 0), conv.get("mls_epoch", 0)
                 if payload.expected_seq != seq or payload.epoch != epoch:
                     raise HTTPException(409, "MLS sequence or epoch conflict; synchronize first")
@@ -229,14 +238,23 @@ class MLSDelivery:
                          "sender_id": user["id"], "sender_device_id": payload.device_id,
                          "message": payload.message, "welcome": payload.welcome,
                          "device_ids": roster if payload.kind == "bootstrap" else None,
-                         "digest": digest, "created_at": datetime.now(timezone.utc).isoformat()}
+                         "digest": digest, "wire_digest": wire, "created_at": datetime.now(timezone.utc).isoformat()}
                 await db.mls_events.insert_one(event, session=session)
-                return self.public_event(event)
-            result = await self.transaction(txn)
-            conv = await self.conversation(conversation_id, user)
-            await broadcast(conv["member_ids"], {"type": "mls:event", "data": {"conversation_id": conversation_id, "seq": result["seq"]}})
-            if payload.kind == "application" and self.notify:
-                await self.notify(conv, result)
+                return self.public_event(event), True
+            try:
+                result, inserted = await self.transaction(txn)
+            except DuplicateKeyError as error:
+                # Different rooms can race the lookup; the unique index and
+                # transaction are the final boundary. Other DB errors remain
+                # unknown outcomes rather than a definitive rejection.
+                if (error.details or {}).get("keyPattern") == {"wire_digest": 1}:
+                    raise HTTPException(409, "MLS ciphertext already accepted") from error
+                raise
+            if inserted:
+                conv = await self.conversation(conversation_id, user)
+                await broadcast(conv["member_ids"], {"type": "mls:event", "data": {"conversation_id": conversation_id, "seq": result["seq"]}})
+                if payload.kind == "application" and self.notify:
+                    await self.notify(conv, result)
             return result
 
         @self.router.get("/conversations/{conversation_id}/events", dependencies=gate)
@@ -323,7 +341,7 @@ class MLSDelivery:
 
     @staticmethod
     def public_event(event):
-        return {k: v for k, v in event.items() if k not in ("_id", "digest")}
+        return {k: v for k, v in event.items() if k not in ("_id", "digest", "wire_digest")}
 
     async def startup(self):
         if not self.enabled:
@@ -334,5 +352,16 @@ class MLSDelivery:
         # Required correctness indexes: never swallow errors here.
         await self.db.user_sessions.create_index("id", unique=True)
         await self.db.mls_events.create_index([("conversation_id", 1), ("seq", 1)], unique=True)
+        # Upgrade existing data without re-encrypting or deleting events. Old
+        # workers must be stopped before this migration. Any pre-existing
+        # duplicates fail startup for explicit operator investigation.
+        await self.db.mls_events.create_index(
+            "wire_digest", unique=True, partialFilterExpression={"wire_digest": {"$exists": True}},
+        )
+        async for event in self.db.mls_events.find({"wire_digest": {"$exists": False}}, {"message": 1}):
+            await self.db.mls_events.update_one(
+                {"_id": event["_id"], "wire_digest": {"$exists": False}},
+                {"$set": {"wire_digest": wire_digest(event["message"])}},
+            )
         await self.db.mls_devices.create_index([("user_id", 1), ("revoked", 1)])
         await self.db.mls_key_packages.create_index([("device_id", 1), ("claimed", 1)])

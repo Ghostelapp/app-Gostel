@@ -13,7 +13,7 @@ function client(user, disk = { value: null }, token = user) {
   const sandbox = { TextEncoder, TextDecoder, Uint8Array, WebAssembly, crypto: crypto.webcrypto, atob, setTimeout, clearTimeout, postMessage: r => { result = r; }, console };
   vm.createContext(sandbox); vm.runInContext(script, sandbox);
   assert.equal(result.ready, true);
-  const faults = { loseApplicationReply: false, failSave: false };
+  const faults = { loseApplicationReply: false, relabelApplicationReply: false, failSave: false };
   const api = {};
   for (const method of ['get','post','delete']) api[method] = async (url, payload, config) => {
     const options = method === 'get' ? payload : config;
@@ -25,6 +25,7 @@ function client(user, disk = { value: null }, token = user) {
     const data = await response.json();
     if (!response.ok) { const error = new Error(JSON.stringify(data)); error.response = { status: response.status, data }; throw error; }
     if (faults.loseApplicationReply && payload?.kind === 'application') { faults.loseApplicationReply = false; throw new Error('Simulated lost response after server commit'); }
+    if (faults.relabelApplicationReply && payload?.kind === 'application') { faults.relabelApplicationReply = false; data.conversation_id = crypto.randomUUID(); }
     return { data };
   };
   const modules = {

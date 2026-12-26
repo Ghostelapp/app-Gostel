@@ -97,7 +97,8 @@
         "EXPO_STAGING_NO_PUSH": "1",
         "EXPO_USE_COMMUNITY_AUTOLINKING": "1",
         "EXPO_USE_JSC_IOS": "1",
-        "EXPO_PUBLIC_APP_VARIANT": "staging"
+        "EXPO_PUBLIC_APP_VARIANT": "staging",
+        "EXPO_PUBLIC_MLS_REQUIRE_FOR_MESSAGES": "1"
       }
     },
     "staging-simulator": {

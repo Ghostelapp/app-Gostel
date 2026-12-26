@@ -23,6 +23,12 @@ async function login(name){
   await request('/contacts/invitations/'+invitation.id+'/accept',{},b.access_token);
  }
  const conv=await request('/conversations',{type:'direct',member_ids:[b.user.id],force_new:true},a.access_token);
+ const before=await request('/conversations/'+conv.id,undefined,a.access_token,'GET');
+ assert.equal(before.legacy_messages_read_only,true);
+ const capabilities=await request('/mls/capabilities',undefined,a.access_token,'GET');
+ assert.equal(capabilities.require_mls_for_messages,true);
+ const legacyBefore=await fetch(root+'/api/messages',{method:'POST',headers:{authorization:'Bearer '+a.access_token,'content-type':'application/json',connection:'close'},body:JSON.stringify({conversation_id:conv.id,content:'legacy rejected before bootstrap',kind:'text'})});
+ assert.equal(legacyBefore.status,409);
  const alice=client(a.user.id,undefined,a.access_token),bob=client(b.user.id,undefined,b.access_token);
  try{
   for(const [auth,c] of [[a,alice],[b,bob]])await c.lib.enrollMLS(auth.user.id);
