@@ -1,0 +1,18 @@
+{
+  "date": "2026-12-27",
+  "decision": "NO-GO: physical interop, production push/calls, signed strict clients, product policy and owner approval required",
+  "production_deployed": false,
+  "core_revision": "80320aead2fa6e240062f398bac1b02e79c75770",
+  "website_revision": "6e7c6739034cb25630cc7023581914127118151b",
+  "archive_sha256": "ea93c1e97aa90ce322b0c82b0fdcb5d54633de1886fb9380881a25038ee61d21",
+  "manifest_sha256": "b84bb5bd09ca7737e851c5f64f46ce4bc68925666151178de0b4610565e3f3a2",
+  "bundle_files": 119,
+  "latest_restore": {
+    "core_documents": 390,
+    "website_documents": 69,
+    "passed": true
+  },
+  "rollback_files_restored": 23285,
+  "rollback_symlinks": 128,
+  "evidence_directory": "/Users/patrykslonecki/ghostel-release-20261227/artifacts/security-release-20261227"
+}
