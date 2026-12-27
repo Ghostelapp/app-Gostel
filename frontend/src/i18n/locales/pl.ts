@@ -62,7 +62,7 @@ export default {
     verify_2fa: 'Weryfikuj i zaloguj',
     twofa_code: '6-cyfrowy kod 2FA',
     private_tagline: 'Prywatnie. Bezpiecznie. Spokojnie.',
-    brand_subtitle: 'Bezpieczna komunikacja korporacyjna',
+    brand_subtitle: 'Wiadomości, kontakty i połączenia',
     no_account: 'Nie masz konta?',
     have_account: 'Masz już konto?',
     create_one: 'Utwórz teraz',

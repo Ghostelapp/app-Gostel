@@ -1,6 +1,6 @@
 # ghostel.app
 
-ghostel.app is a mobile/web communication app with a FastAPI backend and an Expo frontend.
+ghostel.app is a beta messenger with private/group chats, photos, files, voice messages, internet voice calls and account controls. Android beta APKs and iOS TestFlight builds have platform-specific availability. Browser and desktop clients remain in development. MLS cutover is still undergoing staging validation.
 
 ## Setup
 

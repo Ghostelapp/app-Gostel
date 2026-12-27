@@ -1,7 +1,7 @@
 {
   "name": "ghostel.app",
   "short_name": "ghostel.app",
-  "description": "Prywatny komunikator z szyfrowanymi rozmowami, polaczeniami i kontaktami.",
+  "description": "Komunikator beta: czaty prywatne i grupowe, pliki, wiadomości głosowe, połączenia i kontrola konta.",
   "lang": "pl",
   "start_url": "/",
   "scope": "/",
@@ -9,7 +9,10 @@
   "orientation": "any",
   "background_color": "#0f1419",
   "theme_color": "#0f1419",
-  "categories": ["social", "communication"],
+  "categories": [
+    "social",
+    "communication"
+  ],
   "icons": [
     {
       "src": "/icon-192.png",
