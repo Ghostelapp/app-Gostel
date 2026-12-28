@@ -68,7 +68,8 @@
       },
       "env": {
         "EXPO_PUBLIC_BACKEND_URL": "https://api.ghostel.app",
-        "EXPO_PUBLIC_APNS_ENVIRONMENT": "production"
+        "EXPO_PUBLIC_APNS_ENVIRONMENT": "production",
+        "EXPO_PUBLIC_MLS_REQUIRE_FOR_MESSAGES": "1"
       }
     },
     "ios-testflight": {
