@@ -1,0 +1,38 @@
+{
+  "package": "app.ghostel",
+  "edit": "08066999967921644650",
+  "updates": [
+    {
+      "locale": "en-US",
+      "readback_verified": true,
+      "description_sha256": "c92074fb1075449b52125ffecf04218ad8fa94db72cff05c5d18b1c051eb3426"
+    },
+    {
+      "locale": "pl-PL",
+      "readback_verified": true,
+      "description_sha256": "38445195f513f55ba0b5550841703e4ca1dcbe35868f27693bace3bcf9ca47d2"
+    },
+    {
+      "locale": "de-DE",
+      "readback_verified": true,
+      "description_sha256": "a048aa80621e5a67f6f3709665cbf1a8993fca022bed1262fd6bffc56eecf6c8"
+    },
+    {
+      "locale": "es-ES",
+      "readback_verified": true,
+      "description_sha256": "535f7264362bf01c5f8a958fe52a8fcf6bc8b649f62c9511df47e16cb0c96510"
+    },
+    {
+      "locale": "fr-FR",
+      "readback_verified": true,
+      "description_sha256": "c20c861e33a571f4f8fa05d66124302c4c7ee3225fd88c4fa482ba669aa8dbbb"
+    }
+  ],
+  "committed": true,
+  "binary_uploaded": false,
+  "tracks_modified": false,
+  "submitted_for_automatic_review": true,
+  "in_review_changes_preserved": true,
+  "committed_readback_verified": true,
+  "tracks_verified_unchanged": true
+}

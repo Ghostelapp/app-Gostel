@@ -1,0 +1,46 @@
+{
+  "checks": [
+    {
+      "url": "https://api.ghostel.app/api/",
+      "status": 200
+    },
+    {
+      "url": "https://panel-api.ghostel.app/api/",
+      "status": 200
+    },
+    {
+      "url": "https://ghostel.app/",
+      "status": 200
+    },
+    {
+      "url": "https://app.ghostel.app/",
+      "status": 200
+    },
+    {
+      "url": "https://ghostel.app/",
+      "status": 200,
+      "headers_pass": true
+    },
+    {
+      "url": "https://ghostel.app/static/js/missing.js",
+      "status": 404,
+      "headers_pass": true
+    },
+    {
+      "url": "https://app.ghostel.app/",
+      "status": 200,
+      "headers_pass": true
+    },
+    {
+      "url": "https://app.ghostel.app/_expo/missing.js",
+      "status": 404,
+      "headers_pass": true
+    }
+  ],
+  "scope": "security and factual descriptions; compatibility policy",
+  "private_routes_noindex": true,
+  "internal_api_blocked": true,
+  "download_headers_preserved": true,
+  "factual_static_description_live": true,
+  "published_js_css_hashes_match": true
+}

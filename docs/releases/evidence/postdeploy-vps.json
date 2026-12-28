@@ -1,0 +1,11 @@
+{
+  "api_runtime_hashes_match": true,
+  "website_runtime_hashes_match": true,
+  "mls_flags": {
+    "MLS_ENABLED": "false",
+    "MLS_REQUIRE_FOR_MESSAGES": "false"
+  },
+  "mongodb_still_standalone": true,
+  "services_active": true,
+  "nginx_valid": true
+}

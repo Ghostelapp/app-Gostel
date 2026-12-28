@@ -1,0 +1,29 @@
+{
+  "phase": "restart",
+  "ios": {
+    "run": "physical-184118a149ae",
+    "platform": "ios",
+    "engine": "native",
+    "status": "PASS",
+    "independently_pinned_roster": true,
+    "tls": true,
+    "messages": 4,
+    "identity_unchanged": true,
+    "peer_text": true,
+    "peer_encrypted_file": true,
+    "legacy_rejected": true
+  },
+  "android": {
+    "run": "physical-184118a149ae",
+    "platform": "android",
+    "engine": "native",
+    "status": "PASS",
+    "independently_pinned_roster": true,
+    "tls": true,
+    "messages": 4,
+    "identity_unchanged": true,
+    "peer_text": true,
+    "peer_encrypted_file": true,
+    "legacy_rejected": true
+  }
+}

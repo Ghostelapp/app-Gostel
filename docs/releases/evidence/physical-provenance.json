@@ -1,0 +1,18 @@
+{
+  "run": "physical-184118a149ae",
+  "completed_local_date": "2026-12-28",
+  "staging_origin": "https://staging.ghostel.app",
+  "bundle_id": "app.ghostel.staging",
+  "ios_result_mtime_before_restart": 1798416130,
+  "ios_result_mtime_after_restart": 1798416167,
+  "restart_rewrote_ios_result": true,
+  "results": [
+    "physical-exchange-verified.json",
+    "physical-restart-verified.json"
+  ],
+  "binary_sha256": {
+    "ios_executable": "61752b0378ab0f1d09ee61b926c51c97a569da6ee0ca7f17e0341449e7c0ad25",
+    "android_apk": "9b9c55ce934f41ef117546ce484e7d291301fb1a223d2b922683eb4beb19a9f7",
+    "harness_source": "535b71c133c97f30518a282b766643b538ca9f0a5f7b1368d6e0e3a2a2f695da"
+  }
+}
