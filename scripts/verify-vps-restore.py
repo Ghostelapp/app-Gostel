@@ -17,6 +17,9 @@ import subprocess
 import sys
 import time
 
+# Restoring against a sealed release must not alter its exact file inventory.
+sys.dont_write_bytecode = True
+
 from bson import BSON, decode_all
 from dotenv import dotenv_values
 from motor.motor_asyncio import AsyncIOMotorClient

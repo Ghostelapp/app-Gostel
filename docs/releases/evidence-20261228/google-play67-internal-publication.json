@@ -1,0 +1,10 @@
+{
+  "package": "app.ghostel",
+  "version_code": 67,
+  "track": "internal",
+  "release_status": "completed",
+  "commit_http": 200,
+  "committed": true,
+  "other_review_preserved": true,
+  "public_production_track_changed": false
+}

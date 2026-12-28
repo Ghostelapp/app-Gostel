@@ -1,0 +1,10 @@
+{
+  "authenticated_login": true,
+  "capabilities": {
+    "enabled": true,
+    "protocol": "mls-v1",
+    "immutable_roster": true,
+    "require_mls_for_messages": false
+  },
+  "conversation_read_available": true
+}

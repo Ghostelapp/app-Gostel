@@ -1,0 +1,11 @@
+{
+  "api_hashes_match": true,
+  "website_hashes_match": true,
+  "flags": {
+    "MLS_ENABLED": true,
+    "MLS_REQUIRE_FOR_MESSAGES": false
+  },
+  "replica_set": "ghostel_prod_rs",
+  "mls_unique_indexes": true,
+  "authenticated_capability_check": "performed separately with synthetic account"
+}

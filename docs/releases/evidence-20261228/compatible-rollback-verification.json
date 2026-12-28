@@ -1,0 +1,14 @@
+{
+  "filesystem_snapshot_checksum_verified": true,
+  "previous_trees": {
+    "/opt/ghostel/api": true,
+    "/opt/ghostel/website": true,
+    "/var/www/ghostel-production-app": true,
+    "/var/www/ghostel-production-website": true
+  },
+  "nginx_valid": true,
+  "services": {
+    "ghostel-api": true,
+    "ghostel-website": true
+  }
+}

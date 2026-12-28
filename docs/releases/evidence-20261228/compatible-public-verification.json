@@ -1,0 +1,24 @@
+{
+  "checked_at_utc": "2026-12-28T01:45:37Z",
+  "status": "PASS",
+  "checks": [
+    {
+      "url": "https://ghostel.app/",
+      "status": 200
+    },
+    {
+      "url": "https://app.ghostel.app/",
+      "status": 200
+    },
+    {
+      "url": "https://api.ghostel.app/api/",
+      "status": 200
+    },
+    {
+      "url": "https://panel-api.ghostel.app/api/",
+      "status": 200
+    }
+  ],
+  "main_web_assets_match_manifest": true,
+  "public_apk67_full_download_checksum_match": true
+}
