@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, ReactNode, useCallback } from 'react';
-import { AppState, Platform } from 'react-native';
+import { AppState, DeviceEventEmitter, Platform } from 'react-native';
+import { createPushRegistrationRunner, VOIP_TOKEN_READY_EVENT } from './pushRegistrationQueue';
 import { api, formatApiErrorDetail } from './api';
 import { getStoredToken, removeStoredToken, setStoredToken } from './tokenStorage';
 import { registerPushNotificationsAsync, unregisterCurrentPushDeviceAsync } from './push';
@@ -78,18 +79,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!userId) return;
 
     let cancelled = false;
-    let registrationInFlight = false;
     const retryTimers = new Set<ReturnType<typeof setTimeout>>();
-    const registerPush = async () => {
-      if (cancelled || registrationInFlight) return;
-      registrationInFlight = true;
-      try {
-        await registerPushNotificationsAsync();
-      } catch {
-        /* registration is retried below */
-      } finally {
-        registrationInFlight = false;
-      }
+    const registration = createPushRegistrationRunner(registerPushNotificationsAsync);
+    const registerPush = () => {
+      if (!cancelled) void registration.request();
     };
     const schedulePushRegistration = (delayMs: number) => {
       const timer = setTimeout(() => {
@@ -114,6 +107,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         })
       : null;
 
+    const voipReadySub = Platform.OS === 'ios'
+      ? DeviceEventEmitter.addListener(VOIP_TOKEN_READY_EVENT, registerPush)
+      : null;
+
     let tokenRefreshUnsub: (() => void) | null = null;
     try {
       const messaging = require('@react-native-firebase/messaging').default;
@@ -126,6 +123,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return () => {
       cancelled = true;
+      registration.close();
+      voipReadySub?.remove();
       retryTimers.forEach(clearTimeout);
       retryTimers.clear();
       appStateSub?.remove();

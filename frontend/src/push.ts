@@ -4,7 +4,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import { api } from './api';
 import {
-  clearStoredVoipPushToken,
   getStoredVoipPushToken,
 } from './voipPush';
 
@@ -374,7 +373,9 @@ export async function unregisterCurrentPushDeviceAsync(): Promise<void> {
     }
   } finally {
     await AsyncStorage.removeItem(PUSH_TOKEN_STORAGE_KEY);
-    await clearStoredVoipPushToken();
+    // PushKit's token belongs to this install, not the signed-in account.
+    // Backend unregister removes the account binding. Keep the native cache
+    // for the next login because PushKit may not emit it again until restart.
   }
 }
 

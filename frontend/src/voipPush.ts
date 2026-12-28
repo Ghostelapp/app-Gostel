@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Platform } from 'react-native';
+import { DeviceEventEmitter, Platform } from 'react-native';
+import { VOIP_TOKEN_READY_EVENT } from './pushRegistrationQueue';
 import { endIncomingCallNative, hydrateIncomingCallNative } from './callkeep';
 import { api } from './api';
 import { normalizeCallControlAction } from './callControlAction';
@@ -36,7 +37,9 @@ export function shouldPreserveAcceptedCallControlState(
 async function rememberVoipToken(token: unknown): Promise<void> {
   const normalized = String(token || '').trim();
   if (!normalized) return;
+  if (await AsyncStorage.getItem(VOIP_TOKEN_STORAGE_KEY) === normalized) return;
   await AsyncStorage.setItem(VOIP_TOKEN_STORAGE_KEY, normalized);
+  DeviceEventEmitter.emit(VOIP_TOKEN_READY_EVENT);
 }
 
 async function handleVoipNotification(notification: any): Promise<void> {
