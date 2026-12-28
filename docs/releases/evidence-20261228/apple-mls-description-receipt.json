@@ -1,0 +1,128 @@
+{
+  "app_id": "6781015398",
+  "draft_version": "1.4.16",
+  "submitted_for_review": false,
+  "new_binary_uploaded": false,
+  "updates": [
+    {
+      "type": "appInfoLocalizations",
+      "locale": "en-US",
+      "id": "efa8f0ee-d861-4d7c-8e5d-2622c995fb7a",
+      "action": "PATCH",
+      "readback_verified": true,
+      "description_sha256": null
+    },
+    {
+      "type": "appInfoLocalizations",
+      "locale": "pl",
+      "id": "ca3548b3-5422-4191-8959-9ebfaa2d0b93",
+      "action": "PATCH",
+      "readback_verified": true,
+      "description_sha256": null
+    },
+    {
+      "type": "appInfoLocalizations",
+      "locale": "de-DE",
+      "id": "08c33ef0-7ebb-4c4d-8e94-6b83483dc65d",
+      "action": "PATCH",
+      "readback_verified": true,
+      "description_sha256": null
+    },
+    {
+      "type": "appInfoLocalizations",
+      "locale": "es-ES",
+      "id": "e857161a-f59b-4587-8758-0700b4803a84",
+      "action": "PATCH",
+      "readback_verified": true,
+      "description_sha256": null
+    },
+    {
+      "type": "appInfoLocalizations",
+      "locale": "fr-FR",
+      "id": "aa5f105c-e32b-48c9-8afc-20699bd07f55",
+      "action": "PATCH",
+      "readback_verified": true,
+      "description_sha256": null
+    },
+    {
+      "type": "appStoreVersionLocalizations",
+      "locale": "en-US",
+      "id": "ac2643d4-fe53-4e2e-9baf-05a902938914",
+      "action": "PATCH",
+      "readback_verified": true,
+      "description_sha256": "59a58b292e618436920b097abbe0b8a66c8cf58506609a899b9c456cea6fa4e0"
+    },
+    {
+      "type": "appStoreVersionLocalizations",
+      "locale": "pl",
+      "id": "3700f119-2221-4bd5-a6e4-a19f88342946",
+      "action": "PATCH",
+      "readback_verified": true,
+      "description_sha256": "a35d2ab6a0bb76d5473ce1fb4f30374d253de4956a1e435eed22447bb8f030a1"
+    },
+    {
+      "type": "appStoreVersionLocalizations",
+      "locale": "de-DE",
+      "id": "5bd3f511-3f84-45d3-af59-8877af342b83",
+      "action": "PATCH",
+      "readback_verified": true,
+      "description_sha256": "8c81acfdf4239ff3cdc020f294b58912c12af372099d31f0d290ca31851940de"
+    },
+    {
+      "type": "appStoreVersionLocalizations",
+      "locale": "es-ES",
+      "id": "a05f72e6-edaf-4389-a3d1-d7d0358bee02",
+      "action": "PATCH",
+      "readback_verified": true,
+      "description_sha256": "7d8f964e93d4f62fe4a205f7715fc38c327cafa345addeead18f3b066402c065"
+    },
+    {
+      "type": "appStoreVersionLocalizations",
+      "locale": "fr-FR",
+      "id": "c97021bc-9508-41d4-a430-79419b25d099",
+      "action": "PATCH",
+      "readback_verified": true,
+      "description_sha256": "05900eae7dd91b240118750783b34e3cf6a41a615104363ad846d693aab45140"
+    },
+    {
+      "type": "betaAppLocalizations",
+      "locale": "en-US",
+      "id": "b9863e18-97a8-44ea-977b-c0eca8f64a1c",
+      "action": "PATCH",
+      "readback_verified": true,
+      "description_sha256": "59a58b292e618436920b097abbe0b8a66c8cf58506609a899b9c456cea6fa4e0"
+    },
+    {
+      "type": "betaAppLocalizations",
+      "locale": "pl",
+      "id": "0e02d1a2-7121-4843-aa0c-35a4d69061d6",
+      "action": "PATCH",
+      "readback_verified": true,
+      "description_sha256": "a35d2ab6a0bb76d5473ce1fb4f30374d253de4956a1e435eed22447bb8f030a1"
+    },
+    {
+      "type": "betaAppLocalizations",
+      "locale": "de-DE",
+      "id": "ca390b84-fd17-4c24-86ee-5d14d6143d86",
+      "action": "PATCH",
+      "readback_verified": true,
+      "description_sha256": "8c81acfdf4239ff3cdc020f294b58912c12af372099d31f0d290ca31851940de"
+    },
+    {
+      "type": "betaAppLocalizations",
+      "locale": "es-ES",
+      "id": "dd7681ef-ae59-44b5-a42a-e6a231c3585f",
+      "action": "PATCH",
+      "readback_verified": true,
+      "description_sha256": "7d8f964e93d4f62fe4a205f7715fc38c327cafa345addeead18f3b066402c065"
+    },
+    {
+      "type": "betaAppLocalizations",
+      "locale": "fr-FR",
+      "id": "c37e752e-583d-496e-861f-32efcf7d5892",
+      "action": "PATCH",
+      "readback_verified": true,
+      "description_sha256": "05900eae7dd91b240118750783b34e3cf6a41a615104363ad846d693aab45140"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "room_protocol": "mls-v1",
+  "event_count": 11,
+  "applications": 5,
+  "sender_count": 2,
+  "last_sequence": 11,
+  "contiguous_sequence": true,
+  "owner_independently_compared_device_fingerprints": true,
+  "owner_confirmed_bidirectional_text_and_attachments": true,
+  "owner_confirmed_decryption_after_restart": true,
+  "server_confirmed_bidirectional": true,
+  "status": "PASS"
+}

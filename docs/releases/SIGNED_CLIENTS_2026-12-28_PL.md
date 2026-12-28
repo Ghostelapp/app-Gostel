@@ -1,3 +1,9 @@
+> Aktualizacja: końcowe podpisane buildy to Android 67 i iOS 79.
+> Zostały odebrane na telefonach, MLS uruchomiono w produkcji w trybie
+> zgodności. Aktualny stan i dowody:
+> [raport produkcji](PRODUCTION_MLS_2026-12-28_PL.md).
+> Poniżej historyczny etap pierwszych buildów 66/78.
+
 # Podpisane klienty MLS 1.4.58 — odbiór 28.12.2026
 
 Android 66: APK i AAB z istniejącym kluczem wydania, cztery ABI, poprawne podpisy,

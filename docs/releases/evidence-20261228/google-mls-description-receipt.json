@@ -1,0 +1,38 @@
+{
+  "package": "app.ghostel",
+  "edit": "17286882082085359658",
+  "updates": [
+    {
+      "locale": "en-US",
+      "readback_verified": true,
+      "description_sha256": "59a58b292e618436920b097abbe0b8a66c8cf58506609a899b9c456cea6fa4e0"
+    },
+    {
+      "locale": "pl-PL",
+      "readback_verified": true,
+      "description_sha256": "a35d2ab6a0bb76d5473ce1fb4f30374d253de4956a1e435eed22447bb8f030a1"
+    },
+    {
+      "locale": "de-DE",
+      "readback_verified": true,
+      "description_sha256": "8c81acfdf4239ff3cdc020f294b58912c12af372099d31f0d290ca31851940de"
+    },
+    {
+      "locale": "es-ES",
+      "readback_verified": true,
+      "description_sha256": "7d8f964e93d4f62fe4a205f7715fc38c327cafa345addeead18f3b066402c065"
+    },
+    {
+      "locale": "fr-FR",
+      "readback_verified": true,
+      "description_sha256": "05900eae7dd91b240118750783b34e3cf6a41a615104363ad846d693aab45140"
+    }
+  ],
+  "committed": true,
+  "binary_uploaded": false,
+  "tracks_modified": false,
+  "in_review_changes_preserved": true,
+  "committed_readback_verified": true,
+  "submitted_for_automatic_review": true,
+  "internal_67_completed_preserved": true
+}

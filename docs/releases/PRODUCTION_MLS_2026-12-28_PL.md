@@ -43,6 +43,40 @@ Pełne wymuszenie czeka na dostępność iOS 79 w zewnętrznym kanale TestFlight
   wysyłki z potwierdzeniem wyświetlenia każdego powiadomienia.
 - Publiczne cztery health 200, zgodność głównych web assetów i pełnego APK PASS.
 
+## Produkcyjna rozmowa MLS
+
+Na zwykłych aplikacjach 67/79 porównano odciski urządzeń w obu kierunkach.
+Właściciel potwierdził zgodność i aktywację MLS. Teksty i załączniki odebrano
+w obu kierunkach; właściciel potwierdził również otwieranie po ponownym
+uruchomieniu aplikacji. Serwer potwierdza pięć application events od obu
+nadawców, 11 zdarzeń łącznie i ciągłą sekwencję 1–11. Nie odczytywano treści
+zaszyfrowanych wiadomości z serwera. Kontrolowany zapis przez legacy endpoint
+w tej rozmowie został odrzucony 409. Dowód:
+[odbiór fizyczny](evidence-20261228/production-physical-mls-acceptance.json).
+
+Opisy App Store (szkic), TestFlight i Google Play ponownie dostosowano do
+uruchomionej obsługi MLS w pięciu językach. Readback PASS; Google zachował
+ukończone wydanie 67 w internal. Wysyłka tekstów podlega przeglądowi Google.
+
+## Ostatni krok globalnego wymuszenia
+
+Stan Apple: `WAITING_FOR_BETA_REVIEW`. Wewnętrzni testerzy mają iOS 79,
+ale istniejąca zewnętrzna grupa ma trzech testerów. Nie wolno oznaczać ich
+aktualizacji jako dostępnej przed zakończeniem przeglądu. Globalna flaga
+`MLS_REQUIRE_FOR_MESSAGES` celowo pozostaje false. To nie jest pełne
+wymuszenie MLS we wszystkich rozmowach; obsługa i rzeczywiste rozmowy MLS
+już działają na produkcji.
+
+Końcowy pakiet strict przygotowano ponownie z baseline obecnej, zmigrowanej
+produkcji. Po zatwierdzeniu Apple: potwierdzić dostępność 79 dla zewnętrznej
+grupy oraz bieżący stan kanału Android 67, odebrać aktualny baseline, wykonać
+nowy spójny dump i niezależne odtworzenie, uruchomić strict etap zgodnie z
+runbookiem. Nie używać starych pakietów sprzed migracji. Zgoda właściciela na
+pełne wdrożenie jest zapisana; nie jest potrzebna ponowna ogólna zgoda.
+Nie pomijać pozostałych kontroli ani nie nazywać `WAITING_FOR_BETA_REVIEW`
+zatwierdzoną dystrybucją. Przejście strict zachowuje obecny replica set,
+jego klucz i już zapisane zdarzenia MLS.
+
 ## Backup i przełączenie
 
 Pakiet: `/var/tmp/ghostel-mls-compatible-prepared-20261228/mls-compatible-final-20261228`.

@@ -1,0 +1,6 @@
+{
+  "production_origin": "https://api.ghostel.app",
+  "qa_room_protocol": "mls-v1",
+  "legacy_write_status": 409,
+  "rejected_write_not_stored": true
+}
