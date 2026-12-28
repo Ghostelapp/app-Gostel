@@ -201,6 +201,29 @@ def migrate_mongo():
         set_key(path, 'MONGO_URL', urlunsplit(url._replace(query=urlencode(query))))
 
 
+
+def install_downloads(source_dir, downloads):
+    expected = {'Ghostel-Android-1.4.58-beta.66.apk',
+                'Ghostel-Android-1.4.58-beta.66.apk.sha256', 'android-beta.json'}
+    sources = {p.name: p for p in source_dir.iterdir()}
+    assert set(sources) == expected, 'Unexpected Android download inventory'
+    # Validate all immutable collisions before writing even the mutable pointer.
+    for name, source in sources.items():
+        target = downloads / name
+        assert source.is_file() and not source.is_symlink() and not target.is_symlink()
+        assert not target.with_name(name + '.mls-next-20261228').exists()
+        if target.exists() and name != 'android-beta.json':
+            assert sha(target) == sha(source), 'Immutable Android artifact collision'
+    for name in sorted(sources, key=lambda n: (n == 'android-beta.json', n)):
+        source, target = sources[name], downloads / name
+        if target.exists() and name != 'android-beta.json':
+            continue
+        temporary = target.with_name(name + '.mls-next-20261228')
+        shutil.copyfile(source, temporary)
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, target)
+
+
 def install_artifacts(bundle):
     from dotenv import set_key
     for label, destination, identity in [('api', '/opt/ghostel/api', 'ghostel-api'),
@@ -229,18 +252,7 @@ def install_artifacts(bundle):
         next_path.chmod(0o755)
         live.rename(live.with_name(live.name + '.before-20261228'))
         next_path.rename(live)
-    downloads = Path('/var/www/ghostel-downloads')
-    for source in (bundle / 'downloads').iterdir():
-        assert source.name in {'Ghostel-Android-1.4.58-beta.66.apk', 'Ghostel-Android-1.4.58-beta.66.apk.sha256', 'android-beta.json'}
-        target = downloads / source.name
-        if target.exists() and source.name != 'android-beta.json':
-            assert sha(target) == sha(source), 'Immutable Android artifact collision'
-            continue
-        temporary = target.with_name(target.name + '.mls-next-20261228')
-        assert not temporary.exists()
-        shutil.copyfile(source, temporary)
-        os.chmod(temporary, 0o644)
-        os.replace(temporary, target)
+    install_downloads(bundle / 'downloads', Path('/var/www/ghostel-downloads'))
     set_key('/etc/ghostel/api.env', 'MLS_ENABLED', 'true')
     set_key('/etc/ghostel/api.env', 'MLS_REQUIRE_FOR_MESSAGES', 'true')
     shutil.copyfile(bundle / 'nginx/ghostel-hsts-map.conf', '/etc/nginx/conf.d/ghostel-hsts-map.conf')

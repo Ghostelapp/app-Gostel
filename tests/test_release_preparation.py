@@ -122,6 +122,42 @@ volumes:
             self.assertEqual(once.count('return 503;'), 4)
             self.assertEqual(once.count('location /downloads/ { }'), 4)
 
+    def download_fixture(self, root):
+        source, target = root / 'source', root / 'downloads'
+        source.mkdir(); target.mkdir()
+        for name in ['Ghostel-Android-1.4.58-beta.66.apk', 'Ghostel-Android-1.4.58-beta.66.apk.sha256', 'android-beta.json']:
+            (source / name).write_text('new synthetic ' + name)
+        (target / 'android-beta.json').write_text('previous pointer')
+        (target / 'Ghostel-Android-1.4.57-beta.65.apk').write_text('previous immutable APK')
+        return source, target
+
+    def test_download_publication_preserves_previous_apk_and_commits_new_pointer(self):
+        with tempfile.TemporaryDirectory() as name:
+            source, target = self.download_fixture(Path(name))
+            release.install_downloads(source, target)
+            self.assertEqual((target / 'Ghostel-Android-1.4.57-beta.65.apk').read_text(), 'previous immutable APK')
+            self.assertEqual((target / 'android-beta.json').read_bytes(), (source / 'android-beta.json').read_bytes())
+            self.assertFalse(list(target.glob('*.mls-next-*')))
+            # Repeated artifact publication is idempotent and keeps immutable bytes.
+            release.install_downloads(source, target)
+
+    def test_immutable_collision_blocks_all_download_changes(self):
+        with tempfile.TemporaryDirectory() as name:
+            source, target = self.download_fixture(Path(name))
+            (target / 'Ghostel-Android-1.4.58-beta.66.apk').write_text('different immutable contents')
+            with self.assertRaisesRegex(AssertionError, 'Immutable Android artifact collision'):
+                release.install_downloads(source, target)
+            self.assertEqual((target / 'android-beta.json').read_text(), 'previous pointer')
+            self.assertFalse((target / 'Ghostel-Android-1.4.58-beta.66.apk.sha256').exists())
+
+    def test_unexpected_download_inventory_blocks_before_pointer_changes(self):
+        with tempfile.TemporaryDirectory() as name:
+            source, target = self.download_fixture(Path(name))
+            (source / 'unexpected').write_text('synthetic')
+            with self.assertRaisesRegex(AssertionError, 'Unexpected Android download inventory'):
+                release.install_downloads(source, target)
+            self.assertEqual((target / 'android-beta.json').read_text(), 'previous pointer')
+
     def test_backup_failure_always_unlocks_database_and_does_not_advance(self):
         from types import SimpleNamespace
         from unittest.mock import MagicMock
