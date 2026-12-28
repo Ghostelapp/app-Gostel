@@ -21,7 +21,9 @@ class ReleasePreparationTests(unittest.TestCase):
                  'app-web/index.html', 'website-web/index.html', 'website-web/spa.html',
                  'website-web/.well-known/security.txt', 'source-baseline.json',
                  'nginx/ghostel-public.before', 'nginx/ghostel-public.after',
-                 'nginx/ghostel-security-headers.conf', 'nginx/ghostel-hsts-map.conf']
+                 'nginx/ghostel-security-headers.conf', 'nginx/ghostel-hsts-map.conf',
+                 'downloads/Ghostel-Android-1.4.58-beta.66.apk',
+                 'downloads/Ghostel-Android-1.4.58-beta.66.apk.sha256', 'downloads/android-beta.json']
         files = {}
         for name in names:
             target = path / name

@@ -48,7 +48,9 @@ def verify_bundle(bundle):
                 'app-web/index.html', 'website-web/index.html', 'website-web/spa.html',
                 'website-web/.well-known/security.txt', 'source-baseline.json',
                 'nginx/ghostel-public.before', 'nginx/ghostel-public.after',
-                'nginx/ghostel-security-headers.conf', 'nginx/ghostel-hsts-map.conf'}
+                'nginx/ghostel-security-headers.conf', 'nginx/ghostel-hsts-map.conf',
+                'downloads/Ghostel-Android-1.4.58-beta.66.apk',
+                'downloads/Ghostel-Android-1.4.58-beta.66.apk.sha256', 'downloads/android-beta.json'}
     assert required <= manifest['files'].keys()
     for name, digest in manifest['files'].items():
         path = bundle / name
@@ -93,7 +95,7 @@ def save_state():
     paths = ['/opt/ghostel/api', '/opt/ghostel/website', '/var/www/ghostel-production-app',
              '/var/www/ghostel-production-website', '/etc/ghostel', '/etc/nginx',
              '/etc/systemd/system', '/home/ubuntu/.ghostel-preflight/compose.yaml',
-             '/home/ubuntu/.ghostel-preflight/mongo.env']
+             '/home/ubuntu/.ghostel-preflight/mongo.env', '/var/www/ghostel-downloads/android-beta.json']
     with tarfile.open(STATE / 'filesystem.tar.gz', 'w:gz') as archive:
         for path in paths:
             archive.add(path, arcname=path.lstrip('/'))
@@ -227,6 +229,18 @@ def install_artifacts(bundle):
         next_path.chmod(0o755)
         live.rename(live.with_name(live.name + '.before-20261228'))
         next_path.rename(live)
+    downloads = Path('/var/www/ghostel-downloads')
+    for source in (bundle / 'downloads').iterdir():
+        assert source.name in {'Ghostel-Android-1.4.58-beta.66.apk', 'Ghostel-Android-1.4.58-beta.66.apk.sha256', 'android-beta.json'}
+        target = downloads / source.name
+        if target.exists() and source.name != 'android-beta.json':
+            assert sha(target) == sha(source), 'Immutable Android artifact collision'
+            continue
+        temporary = target.with_name(target.name + '.mls-next-20261228')
+        assert not temporary.exists()
+        shutil.copyfile(source, temporary)
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, target)
     set_key('/etc/ghostel/api.env', 'MLS_ENABLED', 'true')
     set_key('/etc/ghostel/api.env', 'MLS_REQUIRE_FOR_MESSAGES', 'true')
     shutil.copyfile(bundle / 'nginx/ghostel-hsts-map.conf', '/etc/nginx/conf.d/ghostel-hsts-map.conf')
@@ -256,6 +270,7 @@ def rollback():
         # Rename the extracted tree on the same filesystem to retain restored
         # UID/GID, file modes, symlinks and venv contents exactly.
         (restore / destination.lstrip('/')).rename(live)
+    shutil.copy2(restore / 'var/www/ghostel-downloads/android-beta.json', '/var/www/ghostel-downloads/android-beta.json')
     # Preserve the new MongoDB replica set, current URLs and data. Reverting code
     # cannot safely reopen legacy writes after accepting new MLS events.
     shutil.copyfile(restore / 'etc/nginx/sites-available/ghostel-public', LIVE_SITE)
