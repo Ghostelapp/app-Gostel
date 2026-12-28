@@ -2,6 +2,20 @@
 
 ghostel.app is a mobile/web communication app with a FastAPI backend and an Expo frontend.
 
+## Current product and availability
+
+The beta supports private and group chats, username-based contact invitations,
+reactions, photos and file attachments, voice messages, internet voice calls,
+profile/privacy settings, blocking, 2FA, password recovery, a local PIN lock,
+account-data export and account deletion. Push/call behavior depends on platform
+permissions and battery settings. Account export does not back up private keys;
+new devices do not automatically receive local history or key material.
+
+Android is distributed as a beta APK; iOS access depends on TestFlight availability.
+Browser and desktop clients remain in development. MLS is being validated in
+staging and is not yet a globally enforced production protocol. Do not describe
+staging results as production support or claim independent audit/certification.
+
 ## Setup
 
 1. Copy `backend/.env.example` to `backend/.env` and fill in real values.

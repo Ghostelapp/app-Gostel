@@ -62,7 +62,7 @@ export default {
     verify_2fa: 'Verify & Sign in',
     twofa_code: '6-digit 2FA code',
     private_tagline: 'Private. Secure. Focused.',
-    brand_subtitle: 'Secure enterprise messaging',
+    brand_subtitle: 'Messages, contacts and voice calls',
     no_account: "Don't have an account?",
     have_account: 'Already have an account?',
     create_one: 'Create one',
@@ -345,7 +345,7 @@ export default {
   onboarding: {
     welcome_title: 'Welcome to ghostel.app',
     welcome_subtitle: 'Private. Secure. Focused.',
-    welcome_body: 'Secure enterprise messaging with calls, files and disappearing messages.',
+    welcome_body: 'Messages, contacts and voice calls with calls, files and disappearing messages.',
     welcome_cta: 'Get started',
     terms_title: 'Terms & Privacy',
     terms_intro: 'Before we begin, please review and accept the terms of use and privacy policy.',

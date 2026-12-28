@@ -1,9 +1,15 @@
 # Ghostel — weryfikacja wydania, 27.12.2026
 
-**Decyzja: NO-GO dla produkcyjnego MLS. Produkcja nie została przełączona.**
+**Decyzja: NO-GO dla produkcyjnego MLS.**
+
+Aktualizacja: zgodnie z późniejszą zgodą właściciela wdrożono zakres zgodny
+z istniejącymi klientami (PR #7, website #2 i opisy). Nie wykonano migracji
+produkcyjnego MongoDB ani przełączenia na MLS-only. Pełny raport i rollback:
+`/Users/patrykslonecki/ghostel-production-compat-20261227/docs/releases/PRODUCTION_2026-12-27_PL.md`.
+Poniższy raport dokumentuje wcześniejszą weryfikację kandydata strict MLS.
 Lokalne testy automatyczne oraz próby odtworzenia potwierdziły opisane niżej
 właściwości. Do zamknięcia pozostają fizyczna interoperacyjność, produkcyjne
-push/calls, dystrybucja strict klientów, decyzje produktowe i zgoda właściciela.
+push/calls, dystrybucja strict klientów, decyzje produktowe oraz odbiór kompletnego wydania MLS.
 Instrukcja wykonania oraz rollbacku: [runbook](RELEASE_RUNBOOK_2026-12-27_PL.md).
 
 ## Zweryfikowany zakres PR

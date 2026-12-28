@@ -68,7 +68,7 @@ export default {
     verify_2fa: 'Bestätigen und anmelden',
     twofa_code: '6-stelliger 2FA-Code',
     private_tagline: 'Privat. Sicher. Fokussiert.',
-    brand_subtitle: 'Sichere Kommunikation für Unternehmen',
+    brand_subtitle: 'Nachrichten, Kontakte und Anrufe',
     no_account: 'Noch kein Konto?',
     have_account: 'Bereits registriert?',
     create_one: 'Konto erstellen',

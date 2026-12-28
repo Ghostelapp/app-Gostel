@@ -1,11 +1,8 @@
 {
   "name": "Ghostel",
-  "description": "Encrypted messaging and secure communication app",
+  "description": "Beta messenger with private and group chats, photos, files, voice messages, voice calls and account controls.",
   "requestFramePermissions": [
     "camera",
     "microphone"
-  ],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ]
 }
