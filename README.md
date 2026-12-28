@@ -14,12 +14,13 @@ new devices do not automatically receive local history or key material.
 Android is distributed as a beta APK; iOS access depends on TestFlight availability.
 Browser and desktop clients remain in development. MLS conversations are
 available in production for current compatible clients after device fingerprint
-verification. Global enforcement remains pending availability of the signed
-update in all existing beta channels. Older messages remain a separate read-only
+verification. MLS is globally required for new messages in production. Android 1.4.58 (67)
+and iOS 1.4.58 (79) are available through the existing beta channels; iOS 79
+has passed Apple external beta review. Older messages remain a separate read-only
 archive; a changed device roster needs a new MLS conversation. View-once and
 disappearing modes are not supported in MLS. Do not claim independent
 audit/certification. Deployment evidence and rollback are recorded in
-`docs/releases/PRODUCTION_MLS_2026-12-28_PL.md`.
+`docs/releases/PRODUCTION_MLS_STRICT_2026-12-28_PL.md`.
 
 ## Setup
 

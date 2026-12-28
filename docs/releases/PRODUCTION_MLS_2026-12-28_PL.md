@@ -1,3 +1,8 @@
+> Aktualizacja: Apple zatwierdziło iOS 79, a globalne wymuszenie MLS zostało
+> wdrożone 28.12.2026 po 12:50 UTC. Aktualny stan, odbiór i rollback:
+> [raport strict](PRODUCTION_MLS_STRICT_2026-12-28_PL.md).
+> Poniżej historyczny raport etapu zgodności.
+
 # MLS na produkcji — 28.12.2026
 
 Uruchomiono obsługę MLS w produkcyjnym API. MongoDB przekonwertowano na replica

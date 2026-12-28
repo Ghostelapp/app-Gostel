@@ -1,10 +1,11 @@
 {
-  "status": "PREPARED_NOT_APPLIED",
+  "status": "DEPLOYED",
   "policy": "MLS-only",
   "manifest_sha256": "d5b2324f1ee92e741b07063db9a4fb31000cb756c417a4c6029f0fe288b3c256",
   "archive_sha256": "cb6145bc640299c116dd9a87fba8062d2985d260aacd197f033c9177256dd1ca",
-  "blocked_by": "Apple external beta review for build 79",
+  "blocked_by": null,
   "baseline": "current compatible production with ghostel_prod_rs",
   "owner_authorized_full_rollout": true,
-  "public_strict_clients_available": false
+  "public_strict_clients_available": true,
+  "deployment_receipt": "strict/deployment-receipt.json"
 }

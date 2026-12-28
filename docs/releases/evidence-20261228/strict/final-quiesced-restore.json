@@ -1,0 +1,37 @@
+{
+  "production_database_modified": false,
+  "port": 28795,
+  "old_restore": {
+    "api": {
+      "collections": 16,
+      "documents": 388,
+      "bson_checksums_match": true
+    },
+    "website": {
+      "collections": 12,
+      "documents": 68,
+      "bson_checksums_match": true
+    }
+  },
+  "latest_archive_restore": {
+    "api": {
+      "collections": 20,
+      "documents": 814,
+      "all_collections_valid": true,
+      "retained_documents_unchanged": true,
+      "transaction_abort_verified": true,
+      "ttl_indexes_paused": 8,
+      "elapsed_seconds": 2.036
+    },
+    "website": {
+      "collections": 12,
+      "documents": 121,
+      "all_collections_valid": true,
+      "retained_documents_unchanged": true,
+      "transaction_abort_verified": true,
+      "ttl_indexes_paused": 5,
+      "elapsed_seconds": 1.417
+    }
+  },
+  "latest_backup_sha256_verified": true
+}

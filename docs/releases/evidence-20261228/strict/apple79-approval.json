@@ -1,0 +1,10 @@
+{
+  "checked_at_utc": "2026-12-28T12:50:56Z",
+  "version": "1.4.58",
+  "build": 79,
+  "processing_state": "VALID",
+  "review_state": "APPROVED",
+  "external_state": "IN_BETA_TESTING",
+  "existing_external_group_assigned": true,
+  "public_link_enabled": true
+}

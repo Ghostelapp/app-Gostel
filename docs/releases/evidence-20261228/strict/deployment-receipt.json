@@ -1,0 +1,10 @@
+{
+  "status": "MLS_GLOBALLY_ENFORCED",
+  "replica_set": "ghostel_prod_rs",
+  "MLS_ENABLED": true,
+  "MLS_REQUIRE_FOR_MESSAGES": true,
+  "manifest_sha256": "d5b2324f1ee92e741b07063db9a4fb31000cb756c417a4c6029f0fe288b3c256",
+  "backup": "/var/backups/ghostel/cutover-20261228-strict",
+  "android": 67,
+  "ios": 79
+}

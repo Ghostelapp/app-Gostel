@@ -1,0 +1,29 @@
+{
+  "checked_at_utc": "2026-12-28T12:57:18Z",
+  "status": "PASS",
+  "policy": "MLS-only",
+  "checks": [
+    {
+      "url": "https://ghostel.app/",
+      "status": 200
+    },
+    {
+      "url": "https://app.ghostel.app/",
+      "status": 200
+    },
+    {
+      "url": "https://api.ghostel.app/api/",
+      "status": 200
+    },
+    {
+      "url": "https://panel-api.ghostel.app/api/",
+      "status": 200
+    }
+  ],
+  "strict_web_assets_match_manifest": true,
+  "website_assets_match_manifest": true,
+  "security_headers_verified": true,
+  "private_routes_noindex": true,
+  "internal_api_blocked": true,
+  "apk67_pointer_preserved": true
+}

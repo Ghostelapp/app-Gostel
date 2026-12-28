@@ -1,0 +1,10 @@
+{
+  "authenticated_login": true,
+  "MLS_ENABLED": true,
+  "MLS_REQUIRE_FOR_MESSAGES": true,
+  "existing_mls_room_retained": true,
+  "all_conversations_archive_policy": true,
+  "legacy_write_mls_room_status": 409,
+  "legacy_write_unmigrated_room_status": 409,
+  "temporary_qa_room_created": true
+}

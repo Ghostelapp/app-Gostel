@@ -1,0 +1,9 @@
+{
+  "api_matches_baseline": true,
+  "website_matches_baseline": true,
+  "configuration_matches_baseline": true,
+  "replica_set_ready": true,
+  "no_active_calls": true,
+  "active_calls": 0,
+  "nginx_valid": true
+}
