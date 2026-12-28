@@ -1,0 +1,12 @@
+{
+  "version": "1.4.58",
+  "build": 80,
+  "optimized_decoder_verified_in_ipa": true,
+  "compiled_js_sha256": "1592d154cd6912560981c0a9f88b9f31af916222b1492081d8783f7f6d15fbcf",
+  "source_revision": "e5efe9f9d0067fb798d7679ad28dd6a3a1c52235",
+  "source_files_sha256": {
+    "frontend/src/mls/encoding.ts": "1f5dfaf68cd7c82e40bbae203a5efd91e74f6bba1d467bf2b944d27b0474dc7f",
+    "frontend/src/e2ee.ts": "b220090a59a1145adfde5f41b6ed00fd4c47d6f50d6e6538fea891d5153009f9",
+    "frontend/app/chat/[id].tsx": "1803ac85fae5ac82607e021bb3570ec5c4edd5b78d8b937572afe0e1a9f1d0d3"
+  }
+}

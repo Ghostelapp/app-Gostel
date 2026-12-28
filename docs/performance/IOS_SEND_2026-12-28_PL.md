@@ -44,3 +44,40 @@ Poprawkę przygotowano jako iOS 1.4.58 (80), wymagający instalacji aktualizacji
 przez TestFlight. Android pozostaje na 67, serwer na globalnej polityce MLS.
 Końcowy pomiar czasu całej wysyłki na fizycznym iPhonie pozostaje do wykonania
 po instalacji builda 80. Nie usuwaj aplikacji ani jej danych przy aktualizacji.
+
+## Weryfikacja podpisanego pakietu
+
+Archiwum i eksport iOS 80 zakończyły się powodzeniem. Podpis dystrybucyjny,
+profil App Store, produkcyjne powiadomienia i wyłączone debugowanie są poprawne.
+Pakiet zawiera zoptymalizowany dekoder; ponowna kompilacja zweryfikowanego
+bundla do Hermes daje bajtowo identyczny kod jak w IPA. Pomiar JavaScriptCore
+powyżej jest pomocniczym testem lokalnym, nie pomiarem silnika Hermes na telefonie.
+
+Dowody: [podpis](evidence-20261228/ios80-signature-verification.json),
+[zgodność kodu](evidence-20261228/ios80-source-verification.json).
+
+Przy odbiorze na iPhonie: zaktualizować do 80 bez usuwania aplikacji; w tej
+samej rozmowie wysłać kilka krótkich tekstów i ten sam plik 1–5 MB. Sprawdzić
+czas od naciśnięcia przycisku do potwierdzenia, odbiór po drugiej stronie
+oraz ponowne otwarcie załącznika po restarcie. Rzeczywisty czas całej wysyłki
+zależy też od wielkości pliku i połączenia sieciowego.
+
+## Dystrybucja i wycofanie
+
+Apple przyjęło podpisany pakiet 80. Identyfikator przesłania EAS:
+`bb4343cd-35d4-4544-bcf9-6d445b1e6083`; identyfikator przetwarzania Apple:
+`4a077a88-96b1-4543-8f4a-a755378428c8`. Zewnętrzna beta 79 pozostaje
+bez zmian do odbioru poprawki wydajności na fizycznym telefonie.
+
+Poprawka nie wymaga wdrożenia serwera ani migracji danych. Przy regresji
+wstrzymać dystrybucję 80 i przygotować kolejny numer kompilacji ze źródeł
+79. Zachować aplikację, konta i lokalny magazyn MLS; nie usuwać danych,
+nie cofać epok MLS ani globalnej polityki serwera. Format wiadomości i plików
+pozostaje zgodny z 79 oraz Androidem 67.
+
+Apple zakończyło przetwarzanie: `VALID`, testerzy wewnętrzni:
+`IN_BETA_TESTING`. Wersja 80 jest dostępna do aktualizacji w TestFlight.
+Nie została przekazana do zewnętrznej recenzji bety. Apple podało wyłącznie
+ostrzeżenie o wymaganiu nowszego SDK od kwietnia 2027; aktualne przesłanie
+zostało przyjęte. [Potwierdzenie Apple](evidence-20261228/ios80-testflight.json).
+Odbiór rzeczywistej szybkości na iPhonie pozostaje otwarty.

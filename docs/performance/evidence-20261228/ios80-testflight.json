@@ -1,0 +1,28 @@
+{
+  "checked_at_utc": "2026-12-28T13:34:12.332300+00:00",
+  "submission_id": "bb4343cd-35d4-4544-bcf9-6d445b1e6083",
+  "apple": [
+    {
+      "id": "4a077a88-96b1-4543-8f4a-a755378428c8",
+      "version": "1.4.58",
+      "build": "80",
+      "state": {
+        "errors": [],
+        "warnings": [
+          {
+            "code": "90725",
+            "description": "SDK version issue. This app was built with the iOS 26.5 SDK. Starting April 2027, iOS and iPadOS apps must be built with the iOS 27 SDK or later, included in Xcode 27 or later, in order to be uploaded to App Store Connect or submitted for distribution."
+          }
+        ],
+        "infos": [],
+        "state": "COMPLETE"
+      },
+      "processingState": "VALID",
+      "beta": {
+        "autoNotifyEnabled": true,
+        "internalBuildState": "IN_BETA_TESTING",
+        "externalBuildState": "READY_FOR_BETA_SUBMISSION"
+      }
+    }
+  ]
+}

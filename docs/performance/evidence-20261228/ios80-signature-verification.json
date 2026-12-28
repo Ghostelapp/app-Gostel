@@ -1,0 +1,12 @@
+{
+  "version": "1.4.58",
+  "build": "80",
+  "bundle_id": "app.ghostel",
+  "aps_environment": "production",
+  "debuggable": false,
+  "signature_valid": true,
+  "store_profile": true,
+  "sound_assets_valid": true,
+  "call_abort_and_password_screens": true,
+  "sha256": "41ea0db6e9f687ce09c333f14dc4add340a8481c6faeba3172108d7a63aac1b0"
+}
