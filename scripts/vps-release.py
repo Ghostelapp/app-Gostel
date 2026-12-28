@@ -19,10 +19,10 @@ import sys
 import tarfile
 import time
 
-CORE = '80320aead2fa6e240062f398bac1b02e79c75770'
-WEBSITE = '6e7c6739034cb25630cc7023581914127118151b'
+CORE = '431f9a0c5d3e53c9ce77e14d4d0bb84e00e2faee'
+WEBSITE = '9385b71b336079af3f335e446b1fcc13c161608d'
 LIVE_SITE = Path('/etc/nginx/sites-available/ghostel-public')
-STATE = Path('/var/backups/ghostel/cutover-20261227')
+STATE = Path('/var/backups/ghostel/cutover-20261228')
 SERVICES = ['ghostel-api', 'ghostel-website', 'ghostel-candidate', 'ghostel-web-candidate']
 REQUIRED = ['local_tests_passed', 'restored_backup_passed', 'physical_interop_passed',
             'production_push_calls_passed', 'signed_strict_clients_ready',
@@ -204,7 +204,7 @@ def install_artifacts(bundle):
     for label, destination, identity in [('api', '/opt/ghostel/api', 'ghostel-api'),
                                          ('website', '/opt/ghostel/website', 'ghostel-website')]:
         live = Path(destination)
-        next_path = live.with_name(live.name + '.next-20261227')
+        next_path = live.with_name(live.name + '.next-20261228')
         assert not next_path.exists()
         shutil.copytree(live, next_path, symlinks=True)
         for old in next_path.glob('*.py'):
@@ -215,17 +215,17 @@ def install_artifacts(bundle):
             shutil.copyfile(source, target)
             os.chmod(target, 0o640)
             os.chown(target, 0, gid)
-        live.rename(live.with_name(live.name + '.before-20261227'))
+        live.rename(live.with_name(live.name + '.before-20261228'))
         next_path.rename(live)
     for label, destination in [('app-web', '/var/www/ghostel-production-app'),
                                ('website-web', '/var/www/ghostel-production-website')]:
         live = Path(destination)
-        next_path = live.with_name(live.name + '.next-20261227')
+        next_path = live.with_name(live.name + '.next-20261228')
         shutil.copytree(bundle / label, next_path)
         for path in next_path.rglob('*'):
             path.chmod(0o755 if path.is_dir() else 0o644)
         next_path.chmod(0o755)
-        live.rename(live.with_name(live.name + '.before-20261227'))
+        live.rename(live.with_name(live.name + '.before-20261228'))
         next_path.rename(live)
     set_key('/etc/ghostel/api.env', 'MLS_ENABLED', 'true')
     set_key('/etc/ghostel/api.env', 'MLS_REQUIRE_FOR_MESSAGES', 'true')
@@ -250,7 +250,7 @@ def rollback():
         archive.extractall(restore, filter='fully_trusted')
     for destination in ('/opt/ghostel/api', '/opt/ghostel/website', '/var/www/ghostel-production-app', '/var/www/ghostel-production-website'):
         live = Path(destination)
-        failed = live.with_name(live.name + '.failed-20261227')
+        failed = live.with_name(live.name + '.failed-20261228')
         assert not failed.exists()
         live.rename(failed)
         # Rename the extracted tree on the same filesystem to retain restored

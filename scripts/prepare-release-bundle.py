@@ -8,8 +8,8 @@ import shutil
 import subprocess
 import tarfile
 
-CORE = '80320aead2fa6e240062f398bac1b02e79c75770'
-WEBSITE = '6e7c6739034cb25630cc7023581914127118151b'
+CORE = '431f9a0c5d3e53c9ce77e14d4d0bb84e00e2faee'
+WEBSITE = '9385b71b336079af3f335e446b1fcc13c161608d'
 
 
 def sha(path):
@@ -54,33 +54,23 @@ def main():
     nginx = args.output / 'nginx'
     nginx.mkdir()
     baseline = args.nginx_baseline.read_text()
-    assert sha(args.nginx_baseline) == '8af94cff3caeaa4088bf92ba716a999992ce8b5572fdfd186800c3bb30500d56'
+    production = json.loads((root / '.cache/verification/vps-baseline.json').read_text())
+    assert sha(args.nginx_baseline) == production['configuration_hashes']['/etc/nginx/sites-available/ghostel-public']
+    # The compatibility deployment already installed and verified these routes.
+    # MLS changes the API/client protocol, not the public proxy configuration.
+    assert baseline.count('    listen [::]:443 ssl;') == 4
+    assert 'GHOSTEL CUTOVER MAINTENANCE' not in baseline
+    assert 'include /etc/nginx/snippets/ghostel-security-headers.conf;' in baseline
+    assert 'location = /sw.js' in baseline and 'server_name api.ghostel.app;' in baseline
     shutil.copyfile(args.nginx_baseline, nginx / 'ghostel-public.before')
-    include = 'include /etc/nginx/snippets/ghostel-security-headers.conf;'
-    routes = (args.website / 'deploy/ghostel-static-routes.nginx').read_text()
-    old_site = '''    location = /index.html { add_header Cache-Control no-cache always; }
-    add_header X-Content-Type-Options nosniff always;
-    add_header Referrer-Policy strict-origin-when-cross-origin always;
-    location / { try_files $uri $uri/ /index.html; }'''
-    assert baseline.count(old_site) == 1
-    candidate = baseline.replace(old_site, '    add_header Cache-Control no-cache always;\n' + routes)
-    old_app = '''    add_header X-Content-Type-Options nosniff always;
-    add_header Referrer-Policy strict-origin-when-cross-origin always;
-    location = /sw.js { add_header Cache-Control no-cache; try_files $uri =404; }'''
-    assert candidate.count(old_app) == 1
-    candidate = candidate.replace(old_app, '    server_tokens off;\n    ' + include + '\n'
-        + '    location = /sw.js { add_header Cache-Control no-cache; ' + include + ' try_files $uri =404; }\n'
-        + '    location /_expo/ { add_header Cache-Control "public, max-age=31536000, immutable"; '
-        + include + ' try_files $uri =404; }')
-    # Existing TLS, API, WS, TURN and APK/download blocks remain byte-for-byte.
-    assert baseline.split('    server_name api.ghostel.app;', 1)[1] == candidate.split('    server_name api.ghostel.app;', 1)[1]
+    candidate = baseline
     (nginx / 'ghostel-public.after').write_text(candidate)
     for path in ('ghostel-hsts-map.conf', 'snippets/ghostel-security-headers.conf'):
         shutil.copyfile(root / 'frontend/deploy' / path, nginx / Path(path).name)
     files = {str(p.relative_to(args.output)): sha(p) for p in sorted(args.output.rglob('*')) if p.is_file()}
     manifest = {'core_revision': CORE, 'website_revision': WEBSITE,
                 'policy': 'MLS-only', 'api_url': 'https://api.ghostel.app',
-                'production_deployment_approved': False, 'files': files}
+                'production_deployment_approved': False, 'tool_revision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip(), 'files': files}
     (args.output / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     archive_path = args.output.with_suffix('.tar.gz')
     with tarfile.open(archive_path, 'w:gz') as archive:
