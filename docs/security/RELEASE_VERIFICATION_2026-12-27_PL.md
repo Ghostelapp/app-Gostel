@@ -7,9 +7,14 @@ z istniejącymi klientami (PR #7, website #2 i opisy). Nie wykonano migracji
 produkcyjnego MongoDB ani przełączenia na MLS-only. Pełny raport i rollback:
 `/Users/patrykslonecki/ghostel-production-compat-20261227/docs/releases/PRODUCTION_2026-12-27_PL.md`.
 Poniższy raport dokumentuje wcześniejszą weryfikację kandydata strict MLS.
+
+Aktualizacja 28.12: natywna wymiana iPhone ↔ Android (tekst, zaszyfrowany plik,
+niezależnie przypięte tożsamości, odrzucenie legacy) i ponowny start obu
+procesów zakończyły się PASS. Pozostałe warunki wydania MLS nadal obowiązują;
+szczegóły i dowody są w aktualnym raporcie powyżej.
 Lokalne testy automatyczne oraz próby odtworzenia potwierdziły opisane niżej
-właściwości. Do zamknięcia pozostają fizyczna interoperacyjność, produkcyjne
-push/calls, dystrybucja strict klientów, decyzje produktowe oraz odbiór kompletnego wydania MLS.
+właściwości. Do zamknięcia pozostają produkcyjne push/calls, dystrybucja strict klientów,
+decyzje produktowe oraz odbiór kompletnego wydania MLS.
 Instrukcja wykonania oraz rollbacku: [runbook](RELEASE_RUNBOOK_2026-12-27_PL.md).
 
 ## Zweryfikowany zakres PR
