@@ -9,7 +9,7 @@ import subprocess
 import tarfile
 
 CORE = '431f9a0c5d3e53c9ce77e14d4d0bb84e00e2faee'
-WEBSITE = '9385b71b336079af3f335e446b1fcc13c161608d'
+WEBSITE = '5c6292bb856b07f58974694a6ab97c28a0c35a73'
 
 
 def sha(path):
@@ -34,7 +34,7 @@ def main():
     assert b'https://staging.ghostel.app' not in compiled, 'Staging API leaked into production output'
     assert not args.output.exists(), 'Refusing to overwrite an existing bundle'
     args.output.mkdir(parents=True)
-    shutil.copyfile(root / 'docs/security/RELEASE_RUNBOOK_2026-12-27_PL.md', args.output / 'README.md')
+    shutil.copyfile(root / 'docs/releases/MLS_PRODUCTION_RUNBOOK_2026-12-28_PL.md', args.output / 'README.md')
     shutil.copyfile(root / '.cache/verification/vps-baseline.json', args.output / 'source-baseline.json')
     tools = args.output / 'tools'
     tools.mkdir()

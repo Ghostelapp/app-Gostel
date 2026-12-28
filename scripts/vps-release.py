@@ -20,7 +20,7 @@ import tarfile
 import time
 
 CORE = '431f9a0c5d3e53c9ce77e14d4d0bb84e00e2faee'
-WEBSITE = '9385b71b336079af3f335e446b1fcc13c161608d'
+WEBSITE = '5c6292bb856b07f58974694a6ab97c28a0c35a73'
 LIVE_SITE = Path('/etc/nginx/sites-available/ghostel-public')
 STATE = Path('/var/backups/ghostel/cutover-20261228')
 SERVICES = ['ghostel-api', 'ghostel-website', 'ghostel-candidate', 'ghostel-web-candidate']
