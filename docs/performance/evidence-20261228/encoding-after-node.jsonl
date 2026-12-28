@@ -1,0 +1,3 @@
+{"size":56000,"encode_ms":3.8364760000000047,"decode_ms":2.0172410000000127,"correct":true}
+{"size":262144,"encode_ms":13.087378000000001,"decode_ms":2.7824580000000196,"correct":true}
+{"size":1048576,"encode_ms":78.64357100000001,"decode_ms":14.141950000000008,"correct":true}

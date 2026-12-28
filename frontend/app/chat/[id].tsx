@@ -549,14 +549,17 @@ export default function ChatScreen() {
         return false;
       }
       if (legacyHistoryOnly(conv) && conv.e2ee_protocol !== 'mls-v1') throw new Error(t('chat.mls_required_for_messages'));
-      await assertMLSProtocol(user.id, conv);
-      if (!(await ensureTrustedEncryption())) return false;
       if (conv.e2ee_protocol === 'mls-v1') {
         if (oneTimeSeconds) throw new Error('One-time viewing is not supported in MLS conversations yet');
         const displayMessage = await sendMLS(user.id, id, { content, kind, attachment_id: attachmentId, duration_ms: durationMs, e2ee_attachment: e2eeAttachment });
         if (displayMessage) setMessages(prev => prev.some(m => m.id === displayMessage.id) ? prev : [...prev, displayMessage]);
         scrollToLatest(true); return true;
       }
+
+      // sendMLS checks the persisted approval itself while holding the vault
+      // queue. Legacy sending retains its separate downgrade/trust checks.
+      await assertMLSProtocol(user.id, conv);
+      if (!(await ensureTrustedEncryption())) return false;
 
       let payload: any = {
         conversation_id: id,
@@ -603,7 +606,9 @@ export default function ChatScreen() {
       throw new Error(E2EE_KEY_BLOCKED);
     }
     if (legacyHistoryOnly(conv) && conv.e2ee_protocol !== 'mls-v1') throw new Error(t('chat.mls_required_for_messages'));
-    if (!(await ensureTrustedEncryption())) {
+    // Attachment encryption checks MLS approval internally. Avoid loading the
+    // whole encrypted vault twice for the same check.
+    if (conv.e2ee_protocol !== 'mls-v1' && !(await ensureTrustedEncryption())) {
       throw new Error(E2EE_KEY_BLOCKED);
     }
     const encrypted = await encryptAttachmentForConversation(

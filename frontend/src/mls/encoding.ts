@@ -1,4 +1,7 @@
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const values = new Int16Array(128).fill(-1);
+for (let i = 0; i < alphabet.length; i++) values[alphabet.charCodeAt(i)] = i;
+
 export function b64(bytes: Uint8Array): string {
   let out = '';
   for (let i = 0; i < bytes.length; i += 3) {
@@ -8,13 +11,26 @@ export function b64(bytes: Uint8Array): string {
   return out;
 }
 export function unb64(value: string): Uint8Array {
-  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) throw new Error('Invalid base64');
-  const out: number[] = [];
+  if (value.length % 4 !== 0) throw new Error('Invalid base64');
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+  const end = value.length - padding;
+  const out = new Uint8Array(value.length / 4 * 3 - padding);
+  let offset = 0;
   for (let i = 0; i < value.length; i += 4) {
-    const n = (alphabet.indexOf(value[i]) << 18) | (alphabet.indexOf(value[i + 1]) << 12) | (Math.max(0, alphabet.indexOf(value[i + 2])) << 6) | Math.max(0, alphabet.indexOf(value[i + 3]));
-    out.push((n >>> 16) & 255); if (value[i + 2] !== '=') out.push((n >>> 8) & 255); if (value[i + 3] !== '=') out.push(n & 255);
+    const a = values[value.charCodeAt(i)] ?? -1;
+    const b = values[value.charCodeAt(i + 1)] ?? -1;
+    const c = i + 2 < end ? (values[value.charCodeAt(i + 2)] ?? -1) : 0;
+    const d = i + 3 < end ? (values[value.charCodeAt(i + 3)] ?? -1) : 0;
+    if (a < 0 || b < 0 || c < 0 || d < 0) throw new Error('Invalid base64');
+    // Canonical padding bits must be zero. This is equivalent to re-encoding
+    // and comparing the whole input, without another large allocation.
+    if (i + 4 === value.length && ((padding === 2 && (b & 15) !== 0) || (padding === 1 && (c & 3) !== 0))) throw new Error('Non-canonical base64');
+    const n = (a << 18) | (b << 12) | (c << 6) | d;
+    out[offset++] = (n >>> 16) & 255;
+    if (offset < out.length) out[offset++] = (n >>> 8) & 255;
+    if (offset < out.length) out[offset++] = n & 255;
   }
-  const bytes = new Uint8Array(out); if (b64(bytes) !== value) throw new Error('Non-canonical base64'); return bytes;
+  return out;
 }
 export function utf8(value: string): Uint8Array { return Uint8Array.from(unescape(encodeURIComponent(value)), c => c.charCodeAt(0)); }
 export function text(value: Uint8Array): string { return decodeURIComponent(escape(Array.from(value, c => String.fromCharCode(c)).join(''))); }

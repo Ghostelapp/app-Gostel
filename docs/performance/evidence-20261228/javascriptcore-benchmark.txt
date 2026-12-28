@@ -1,0 +1,2 @@
+before: [{"bytes":56000,"decode_ms":[23,10,10,5,4]},{"bytes":262144,"decode_ms":[51,43,41,36,37]},{"bytes":1048576,"decode_ms":[177,164,136,134,139]}]
+after: [{"bytes":56000,"decode_ms":[6,0,0,1,0]},{"bytes":262144,"decode_ms":[6,1,2,1,2]},{"bytes":1048576,"decode_ms":[29,3,5,3,4]}]

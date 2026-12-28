@@ -1,0 +1,25 @@
+{
+  "encoding": {
+    "passed": 4,
+    "failed": 0
+  },
+  "chat_send": {
+    "passed": 4,
+    "failed": 0
+  },
+  "security_audit": {
+    "passed": 9,
+    "failed": 0
+  },
+  "native_vault": {
+    "passed": 20,
+    "failed": 0
+  },
+  "real_mongo_mls_integration": {
+    "passed": 14,
+    "failed": 0
+  },
+  "typescript": {
+    "passed": true
+  }
+}
