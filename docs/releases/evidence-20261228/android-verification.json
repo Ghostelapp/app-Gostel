@@ -1,0 +1,26 @@
+{
+  "package": "app.ghostel",
+  "version_code": 66,
+  "version": "1.4.58",
+  "architectures": [
+    "arm64-v8a",
+    "armeabi-v7a",
+    "x86",
+    "x86_64"
+  ],
+  "debuggable": false,
+  "signature_valid": true,
+  "signing_certificate_sha256": "9a52dfc172e6d416aac5b836e026b2b83b87e78ca077e9d8a144746fd4b7ca3d",
+  "zipalign_16k_valid": true,
+  "sound_assets_valid": true,
+  "sound_entries": [
+    "res/2c.wav",
+    "res/P9.wav",
+    "res/Tv.wav",
+    "res/g4.wav",
+    "res/jP.wav",
+    "res/pI.wav"
+  ],
+  "sha256": "d7fe835a5b2b60a5c4ecbd45b3ab4f85af757971fa257528cd8ceef8e31c2969",
+  "size_bytes": 163720814
+}

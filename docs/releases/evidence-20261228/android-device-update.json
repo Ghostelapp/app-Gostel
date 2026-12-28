@@ -1,0 +1,15 @@
+{
+  "device": "Samsung SM-G985F",
+  "version": "1.4.58",
+  "version_code": 66,
+  "installed_certificate_matches_private_update": true,
+  "updated_in_place": true,
+  "uninstall_performed": false,
+  "uid_preserved": true,
+  "data_directory_preserved": true,
+  "first_install_time_preserved": true,
+  "process_survived_startup": true,
+  "fatal_startup_errors": false,
+  "signing_identity": "existing device test identity",
+  "public_production_apk_changed": false
+}
