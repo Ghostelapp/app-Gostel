@@ -17,6 +17,11 @@ pomiar całej operacji wysyłania.
    Szyfrowanie załącznika nadal samodzielnie sprawdza zatwierdzenie;
    usunięto jego powtórzenie w UI dla MLS.
 
+3. Załączniki MLS korzystają z tego samego szybszego dekodera przy szyfrowaniu
+   i otwieraniu. Starszy format załączników ma zachowaną obsługę. Test 1 MB
+   potwierdza odtworzenie identycznych bajtów i odrzucenie uszkodzonego pliku,
+   niepoprawnego nonce oraz braku zatwierdzenia urządzeń.
+
 Nie zmieniono protokołu, algorytmów szyfrowania, generowania kluczy, trwałości
 outboxu, potwierdzania serwera ani zapisu SecureStore/SQLite. Nie dodano
 niepotwierdzonych wiadomości do historii i nie przywrócono legacy fallback.

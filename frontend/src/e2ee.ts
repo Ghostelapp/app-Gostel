@@ -5,6 +5,7 @@ import { Platform } from 'react-native';
 import nacl from 'tweetnacl';
 import { api } from './api';
 import { hasMLSApproval } from './mls/client';
+import { b64 as mlsBase64, unb64 as mlsBytes } from './mls/encoding';
 
 const ALGORITHM = 'nacl-box-v1' as const;
 // Release-time policy cannot be downgraded by server response metadata.
@@ -472,10 +473,10 @@ export async function encryptAttachmentForConversation(
   if (conversation.e2ee_protocol === 'mls-v1') {
     const key = await Crypto.getRandomBytesAsync(32);
     const nonce = await Crypto.getRandomBytesAsync(24);
-    const bytes = base64ToBytes(base64Data);
+    const bytes = mlsBytes(base64Data);
     try {
-      return { data: bytesToBase64(nacl.secretbox(bytes, nonce, key)), e2ee_attachment: {
-        version: 2, algorithm: 'nacl-secretbox-v1', nonce: bytesToBase64(nonce), key: bytesToBase64(key), mime, size: bytes.length, key_recipients: {},
+      return { data: mlsBase64(nacl.secretbox(bytes, nonce, key)), e2ee_attachment: {
+        version: 2, algorithm: 'nacl-secretbox-v1', nonce: mlsBase64(nonce), key: mlsBase64(key), mime, size: bytes.length, key_recipients: {},
       } };
     } finally { key.fill(0); bytes.fill(0); }
   }
@@ -603,10 +604,10 @@ export async function decryptAttachmentForUser(
   if (payload?.version === 2) {
     if (message.e2ee_version !== 2 || message.e2ee_decrypted !== true || !payload.key || payload.algorithm !== 'nacl-secretbox-v1') return null;
     try {
-      const key = base64ToBytes(payload.key);
+      const key = mlsBytes(payload.key);
       try {
-        const opened = nacl.secretbox.open(base64ToBytes(base64Data), base64ToBytes(payload.nonce), key);
-        return opened ? { data: bytesToBase64(opened), mime: payload.mime } : null;
+        const opened = nacl.secretbox.open(mlsBytes(base64Data), mlsBytes(payload.nonce), key);
+        return opened ? { data: mlsBase64(opened), mime: payload.mime } : null;
       } finally { key.fill(0); }
     } catch { return null; }
   }

@@ -9,7 +9,7 @@ const nacl = require('../frontend/node_modules/tweetnacl');
 const crypto = require('node:crypto');
 const b64 = x => Buffer.from(x).toString('base64');
 
-function e2ee(strictClient = false) {
+function e2ee(strictClient = false, mlsApproved = false) {
   const storage = new Map();
   const source = fs.readFileSync(path.join(__dirname, '../frontend/src/e2ee.ts'), 'utf8');
   const compiled = ts.transpileModule(source, { compilerOptions: { esModuleInterop: true, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
@@ -17,9 +17,12 @@ function e2ee(strictClient = false) {
     '@react-native-async-storage/async-storage': { getItem: async k => storage.get(k) || null, setItem: async (k,v) => storage.set(k,v) },
     'expo-crypto': { getRandomBytesAsync: async n => new Uint8Array(crypto.randomBytes(n)) },
     'expo-secure-store': {}, 'react-native': { Platform: { OS: 'web' } },
-    './mls/client': { hasMLSApproval: async () => false },
+    './mls/client': { hasMLSApproval: async () => mlsApproved },
     'tweetnacl': nacl, './api': { api: { post: async () => ({}) } },
   };
+  const encoding = {exports:{},Uint8Array};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../frontend/src/mls/encoding.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,encoding);
+  mocks['./mls/encoding']=encoding.exports;
   const context = { exports: {}, require: name => { assert.ok(name in mocks); return mocks[name]; }, TextEncoder, TextDecoder, Uint8Array, process: { env: { EXPO_PUBLIC_MLS_REQUIRE_FOR_MESSAGES: strictClient ? '1' : '0' } } };
   vm.runInNewContext(compiled, context);
   return { api: context.exports, storage };
@@ -143,4 +146,24 @@ test('strict client ignores a server legacy-policy downgrade', async () => {
   assert.equal(await api.encryptTextForConversation('new',conv,'alice'),null);
   assert.equal(await api.encryptAttachmentForConversation('YQ==','text/plain',conv,'alice'),null);
   assert.equal((await api.decryptConversationHistory([{conversation_id:'room',sender_id:'alice',content:'spoof',e2ee_version:2}],'bob',conv)).length,0);
+});
+
+
+test('approved MLS attachments round-trip large data; corrupt or unauthenticated attachments stay blocked', async () => {
+  const {api}=e2ee(true,true);
+  const conv={id:'synthetic-mls-room',type:'direct',e2ee_protocol:'mls-v1',members:[{id:'alice'},{id:'bob'}]};
+  const bytes=crypto.randomBytes(1024*1024);const encoded=b64(bytes);
+  const encrypted=await api.encryptAttachmentForConversation(encoded,'application/octet-stream',conv,'alice');
+  assert.equal(encrypted.e2ee_attachment.version,2);
+  const message={sender_id:'alice',content:'synthetic',e2ee_version:2,e2ee_decrypted:true};
+  assert.equal((await api.decryptAttachmentForUser(encrypted.data,encrypted.e2ee_attachment,message,'bob')).data,encoded);
+  const corrupt=Buffer.from(encrypted.data,'base64');corrupt[0]^=1;
+  assert.equal(await api.decryptAttachmentForUser(b64(corrupt),encrypted.e2ee_attachment,message,'bob'),null);
+  assert.equal(await api.decryptAttachmentForUser(encrypted.data,encrypted.e2ee_attachment,{...message,e2ee_decrypted:false},'bob'),null);
+  assert.equal(await api.decryptAttachmentForUser(encrypted.data,{...encrypted.e2ee_attachment,nonce:'!!!!'},message,'bob'),null);
+});
+test('MLS attachment encryption still requires persisted approval', async () => {
+  const {api}=e2ee(true,false);
+  const conv={id:'unapproved-room',type:'direct',e2ee_protocol:'mls-v1',members:[{id:'alice'},{id:'bob'}]};
+  assert.equal(await api.encryptAttachmentForConversation('YQ==','text/plain',conv,'alice'),null);
 });
