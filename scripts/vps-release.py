@@ -26,6 +26,7 @@ STATE = Path('/var/backups/ghostel/cutover-20261228')
 SERVICES = ['ghostel-api', 'ghostel-website', 'ghostel-candidate', 'ghostel-web-candidate']
 REQUIRED = ['local_tests_passed', 'restored_backup_passed', 'physical_interop_passed',
             'production_push_calls_passed', 'signed_strict_clients_ready',
+            'public_strict_clients_available',
             'product_cutover_policy_accepted', 'maintenance_window_accepted']
 
 

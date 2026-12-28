@@ -3,6 +3,8 @@
 Zakres zatwierdzony przez właściciela w rozmowie: przygotować podpisane aplikacje,
 sprawdzić powiadomienia i połączenia, następnie dokończyć pełne wdrożenie MLS.
 Zgoda nie zastępuje pozytywnych wyników testów i dostępności aktualnych aplikacji.
+Bramka `public_strict_clients_available` blokuje pełne przełączenie do czasu
+potwierdzenia aktualizacji w dotychczasowych kanałach dystrybucji.
 
 ## Zasady wydania
 
