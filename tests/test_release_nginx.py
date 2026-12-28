@@ -49,8 +49,10 @@ class ReleaseNginxTests(unittest.TestCase):
                 actual_api = site.split('    server_name api.ghostel.app;', 1)[1]
                 # Only the reviewed new immutable APK routes and download pointer
                 # may differ; TLS, proxy/WS routing and existing downloads stay exact.
-                actual_api = re.sub(r'\n    # GHOSTEL SIGNED ANDROID 66 BEGIN.*?    # GHOSTEL SIGNED ANDROID 66 END\n', '', actual_api, flags=re.S)
-                actual_api = actual_api.replace('location = /app-release.apk { return 302 https://api.ghostel.app/downloads/Ghostel-Android-1.4.58-beta.66.apk; }', 'location = /app-release.apk { return 302 https://api.ghostel.app/downloads/Ghostel-Android-1.4.57-beta.65.apk; }')
+                actual_api = re.sub(r'\n    # GHOSTEL SIGNED ANDROID 67 BEGIN.*?    # GHOSTEL SIGNED ANDROID 67 END\n', '', actual_api, flags=re.S)
+                actual_api = actual_api.replace('location = /app-release.apk { return 302 https://api.ghostel.app/downloads/Ghostel-Android-1.4.58-beta.67.apk; }', 'location = /app-release.apk { return 302 https://api.ghostel.app/downloads/Ghostel-Android-1.4.57-beta.65.apk; }')
+                original_api = re.sub(r'\n    # GHOSTEL SIGNED ANDROID 67 BEGIN.*?    # GHOSTEL SIGNED ANDROID 67 END\n', '', original_api, flags=re.S)
+                original_api = original_api.replace('location = /app-release.apk { return 302 https://api.ghostel.app/downloads/Ghostel-Android-1.4.58-beta.67.apk; }', 'location = /app-release.apk { return 302 https://api.ghostel.app/downloads/Ghostel-Android-1.4.57-beta.65.apk; }')
                 self.assertEqual(actual_api, original_api)
                 http_port, https = port(), port()
                 while https == http_port:

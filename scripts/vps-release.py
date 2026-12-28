@@ -19,10 +19,11 @@ import sys
 import tarfile
 import time
 
-CORE = '431f9a0c5d3e53c9ce77e14d4d0bb84e00e2faee'
-WEBSITE = '5c6292bb856b07f58974694a6ab97c28a0c35a73'
+CORE = 'e8249d9c755a0fd8b2dd37d2e1fccef67c971345'
+WEBSITE = 'b3e182fc58d7763e2785225b2c44becb2f3ae377'
 LIVE_SITE = Path('/etc/nginx/sites-available/ghostel-public')
 STATE = Path('/var/backups/ghostel/cutover-20261228')
+RELEASE_TAG = '20261228'
 SERVICES = ['ghostel-api', 'ghostel-website', 'ghostel-candidate', 'ghostel-web-candidate']
 REQUIRED = ['local_tests_passed', 'restored_backup_passed', 'physical_interop_passed',
             'production_push_calls_passed', 'signed_strict_clients_ready',
@@ -44,14 +45,14 @@ def run(args):
 def verify_bundle(bundle):
     manifest = json.loads((bundle / 'manifest.json').read_text())
     assert manifest['core_revision'] == CORE and manifest['website_revision'] == WEBSITE
-    assert manifest['policy'] == 'MLS-only' and manifest['api_url'] == 'https://api.ghostel.app'
+    assert manifest['policy'] in {'MLS-only', 'MLS-compatible'} and manifest['api_url'] == 'https://api.ghostel.app'
     required = {'api/server.py', 'api/mls_delivery.py', 'website/server.py', 'website/safe_csv.py',
                 'app-web/index.html', 'website-web/index.html', 'website-web/spa.html',
                 'website-web/.well-known/security.txt', 'source-baseline.json',
                 'nginx/ghostel-public.before', 'nginx/ghostel-public.after',
                 'nginx/ghostel-security-headers.conf', 'nginx/ghostel-hsts-map.conf',
-                'downloads/Ghostel-Android-1.4.58-beta.66.apk',
-                'downloads/Ghostel-Android-1.4.58-beta.66.apk.sha256', 'downloads/android-beta.json'}
+                'downloads/Ghostel-Android-1.4.58-beta.67.apk',
+                'downloads/Ghostel-Android-1.4.58-beta.67.apk.sha256', 'downloads/android-beta.json'}
     assert required <= manifest['files'].keys()
     for name, digest in manifest['files'].items():
         path = bundle / name
@@ -70,7 +71,9 @@ def authorize(args):
     assert approval['owner_approved'] is True
     assert approval['manifest_sha256'] == sha(args.bundle / 'manifest.json')
     assert approval['core_revision'] == CORE and approval['website_revision'] == WEBSITE
-    assert all(approval.get(key) is True for key in REQUIRED), 'Unresolved release gates'
+    policy = json.loads((args.bundle / 'manifest.json').read_text())['policy']
+    required = [key for key in REQUIRED if policy == 'MLS-only' or key != 'public_strict_clients_available']
+    assert all(approval.get(key) is True for key in required), 'Unresolved release gates'
     assert approval.get('approval_reference') and approval.get('evidence_reference')
     for path in [args.bundle, *args.bundle.rglob('*')]:
         assert not path.is_symlink()
@@ -152,6 +155,27 @@ def replica_compose(original):
 def migrate_mongo():
     from dotenv import dotenv_values, set_key
     from pymongo import MongoClient
+    # The strict phase reuses the already migrated volume. Never rotate its
+    # key, re-initiate the replica set or reset its data.
+    from urllib.parse import urlsplit, parse_qsl
+    operator = dotenv_values('/home/ubuntu/.ghostel-preflight/mongo.env')
+    api_settings = dotenv_values('/etc/ghostel/api.env')
+    with MongoClient('127.0.0.1', 27017, username=operator['MONGO_INITDB_ROOT_USERNAME'],
+                     password=operator['MONGO_INITDB_ROOT_PASSWORD'], authSource='admin',
+                     directConnection=True, serverSelectionTimeoutMS=5000) as current:
+        hello = current.admin.command('hello')
+        if hello.get('setName'):
+            assert hello['setName'] == 'ghostel_prod_rs' and hello.get('isWritablePrimary')
+            for service in ('api', 'website'):
+                settings = dotenv_values('/etc/ghostel/' + service + '.env')
+                assert dict(parse_qsl(urlsplit(settings['MONGO_URL']).query)).get('replicaSet') == 'ghostel_prod_rs'
+            with current.start_session() as session:
+                session.start_transaction()
+                current[api_settings['DB_NAME']].release_probe.insert_one({'synthetic': True}, session=session)
+                session.abort_transaction()
+            assert current[api_settings['DB_NAME']].release_probe.count_documents({}) == 0
+            current[api_settings['DB_NAME']].drop_collection('release_probe')
+            return
     compose = Path('/home/ubuntu/.ghostel-preflight/compose.yaml')
     changed = replica_compose(compose.read_text())
     key = Path('/etc/ghostel/mongo-replica.key')
@@ -204,8 +228,8 @@ def migrate_mongo():
 
 
 def install_downloads(source_dir, downloads):
-    expected = {'Ghostel-Android-1.4.58-beta.66.apk',
-                'Ghostel-Android-1.4.58-beta.66.apk.sha256', 'android-beta.json'}
+    expected = {'Ghostel-Android-1.4.58-beta.67.apk',
+                'Ghostel-Android-1.4.58-beta.67.apk.sha256', 'android-beta.json'}
     sources = {p.name: p for p in source_dir.iterdir()}
     assert set(sources) == expected, 'Unexpected Android download inventory'
     # Validate all immutable collisions before writing even the mutable pointer.
@@ -230,7 +254,7 @@ def install_artifacts(bundle):
     for label, destination, identity in [('api', '/opt/ghostel/api', 'ghostel-api'),
                                          ('website', '/opt/ghostel/website', 'ghostel-website')]:
         live = Path(destination)
-        next_path = live.with_name(live.name + '.next-20261228')
+        next_path = live.with_name(live.name + '.next-' + RELEASE_TAG)
         assert not next_path.exists()
         shutil.copytree(live, next_path, symlinks=True)
         for old in next_path.glob('*.py'):
@@ -241,21 +265,22 @@ def install_artifacts(bundle):
             shutil.copyfile(source, target)
             os.chmod(target, 0o640)
             os.chown(target, 0, gid)
-        live.rename(live.with_name(live.name + '.before-20261228'))
+        live.rename(live.with_name(live.name + '.before-' + RELEASE_TAG))
         next_path.rename(live)
     for label, destination in [('app-web', '/var/www/ghostel-production-app'),
                                ('website-web', '/var/www/ghostel-production-website')]:
         live = Path(destination)
-        next_path = live.with_name(live.name + '.next-20261228')
+        next_path = live.with_name(live.name + '.next-' + RELEASE_TAG)
         shutil.copytree(bundle / label, next_path)
         for path in next_path.rglob('*'):
             path.chmod(0o755 if path.is_dir() else 0o644)
         next_path.chmod(0o755)
-        live.rename(live.with_name(live.name + '.before-20261228'))
+        live.rename(live.with_name(live.name + '.before-' + RELEASE_TAG))
         next_path.rename(live)
     install_downloads(bundle / 'downloads', Path('/var/www/ghostel-downloads'))
     set_key('/etc/ghostel/api.env', 'MLS_ENABLED', 'true')
-    set_key('/etc/ghostel/api.env', 'MLS_REQUIRE_FOR_MESSAGES', 'true')
+    policy = json.loads((bundle / 'manifest.json').read_text())['policy']
+    set_key('/etc/ghostel/api.env', 'MLS_REQUIRE_FOR_MESSAGES', 'true' if policy == 'MLS-only' else 'false')
     shutil.copyfile(bundle / 'nginx/ghostel-hsts-map.conf', '/etc/nginx/conf.d/ghostel-hsts-map.conf')
     shutil.copyfile(bundle / 'nginx/ghostel-security-headers.conf', '/etc/nginx/snippets/ghostel-security-headers.conf')
     shutil.copyfile(bundle / 'nginx/ghostel-public.after', LIVE_SITE)
@@ -277,7 +302,7 @@ def rollback():
         archive.extractall(restore, filter='fully_trusted')
     for destination in ('/opt/ghostel/api', '/opt/ghostel/website', '/var/www/ghostel-production-app', '/var/www/ghostel-production-website'):
         live = Path(destination)
-        failed = live.with_name(live.name + '.failed-20261228')
+        failed = live.with_name(live.name + '.failed-' + RELEASE_TAG)
         assert not failed.exists()
         live.rename(failed)
         # Rename the extracted tree on the same filesystem to retain restored
@@ -293,6 +318,7 @@ def rollback():
 
 
 def main():
+    global STATE, RELEASE_TAG
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', nargs='?', default='plan', choices=['plan', 'verify', 'apply', 'continue', 'rollback'])
     parser.add_argument('--bundle', type=Path)
@@ -302,7 +328,9 @@ def main():
         print('Verify gates and owner approval -> snapshot -> maintenance -> stop ALL writers -> final DB dumps -> STOP for restore verification -> continue -> replica set -> strict artifacts -> staged smoke -> separate approved reopen. Rollback preserves DB and maintenance.')
         return
     assert args.bundle
-    verify_bundle(args.bundle)
+    manifest = verify_bundle(args.bundle)
+    RELEASE_TAG = '20261228-' + ('compatible' if manifest['policy'] == 'MLS-compatible' else 'strict')
+    STATE = Path('/var/backups/ghostel') / ('cutover-' + RELEASE_TAG)
     if args.action == 'verify':
         print('PASS: bundle identity and complete file inventory verified; deployment not authorized.')
         return

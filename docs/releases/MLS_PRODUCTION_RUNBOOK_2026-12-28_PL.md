@@ -8,8 +8,8 @@ potwierdzenia aktualizacji w dotychczasowych kanałach dystrybucji.
 
 ## Zasady wydania
 
-- Android: `app.ghostel`, wersja 1.4.58, kod 66, istniejący klucz wydania.
-- iOS: `app.ghostel`, wersja 1.4.58, build 78, istniejący profil App Store,
+- Android: `app.ghostel`, wersja 1.4.58, kod 67, istniejący klucz wydania.
+- iOS: `app.ghostel`, wersja 1.4.58, build 79, istniejący profil App Store,
   produkcyjne APNs i Firebase. Odbiór tego wariantu przez TestFlight.
 - Wymuszenie MLS w klientach jest ustawieniem kompilacji, niezależnym od serwera.
 - Starsze wiadomości pozostają archiwum tylko do odczytu. Nie kasować historii,
@@ -35,6 +35,21 @@ potwierdzenia aktualizacji w dotychczasowych kanałach dystrybucji.
 4. Związać pozytywne dowody i zgodę z dokładnym manifestem. Żadna bramka nie
    może zostać oznaczona PASS wyłącznie na podstawie samego builda lub API 200.
 
+## Dwa etapy przełączenia
+
+`MLS-compatible` uruchamia MLS i transakcje MongoDB, zachowując istniejące
+zapisy legacy poza pokojami MLS. Nowe aplikacje mobilne nadal samodzielnie
+wymagają MLS. Ten etap wymaga pozytywnego odbioru podpisanych aplikacji,
+powiadomień i połączeń; nie wymaga jeszcze przeglądu zewnętrznej bety Apple.
+Pozwala odebrać prawdziwe rozmowy MLS w produkcji przed obowiązkową aktualizacją.
+
+`MLS-only` wymaga również `public_strict_clients_available`. Dopiero ten etap
+wymusza MLS globalnie i instaluje web z nieobniżalną polityką MLS. Używa nowego
+baseline, nowego finalnego dumpu i osobnego snapshotu. Nie inicjuje replica set
+ponownie ani nie obraca jego klucza. Narzędzie rozdziela katalogi stanu i
+poprzednich plików obu etapów sufiksami `20261228-compatible` i `20261228-strict`.
+Po obu etapach obowiązuje osobny odbiór przed otwarciem ruchu.
+
 ## Przełączenie
 
 Użyć `scripts/vps-release.py` oraz `scripts/verify-vps-restore.py` z końcowego,
@@ -47,8 +62,9 @@ root-owned pakietu. Narzędzie domyślnie tylko opisuje plan.
    Sprawdzić sumy, dane, indeksy, migrację i abort transakcji; zapisać ich dowody.
 4. Dopiero wtedy kontynuować migrację istniejącego wolumenu MongoDB do replica
    set, bez zmiany danych ani hasła. Potwierdzić primary i rzeczywistą transakcję.
-5. Zainstalować API i web, zachować istniejące środowiska zależności, ustawić oba
-   flagi MLS na true, uruchomić usługi w maintenance.
+5. Zainstalować API i web, zachować istniejące środowiska zależności, ustawić
+   `MLS_ENABLED=true`, a `MLS_REQUIRE_FOR_MESSAGES` zgodnie z polityką pakietu
+   (false w kompatybilnym etapie, true w końcowym), uruchomić usługi w maintenance.
 6. Odbiór loopback, syntetyczny test nowej polityki i kontrolowane otwarcie.
    Następnie publiczne health/nagłówki/pliki, nowa rozmowa MLS na telefonach,
    wiadomości/pliki, restart, rzeczywiste powiadomienia i odrzucenie legacy.

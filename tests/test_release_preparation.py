@@ -22,8 +22,8 @@ class ReleasePreparationTests(unittest.TestCase):
                  'website-web/.well-known/security.txt', 'source-baseline.json',
                  'nginx/ghostel-public.before', 'nginx/ghostel-public.after',
                  'nginx/ghostel-security-headers.conf', 'nginx/ghostel-hsts-map.conf',
-                 'downloads/Ghostel-Android-1.4.58-beta.66.apk',
-                 'downloads/Ghostel-Android-1.4.58-beta.66.apk.sha256', 'downloads/android-beta.json']
+                 'downloads/Ghostel-Android-1.4.58-beta.67.apk',
+                 'downloads/Ghostel-Android-1.4.58-beta.67.apk.sha256', 'downloads/android-beta.json']
         files = {}
         for name in names:
             target = path / name
@@ -125,7 +125,7 @@ volumes:
     def download_fixture(self, root):
         source, target = root / 'source', root / 'downloads'
         source.mkdir(); target.mkdir()
-        for name in ['Ghostel-Android-1.4.58-beta.66.apk', 'Ghostel-Android-1.4.58-beta.66.apk.sha256', 'android-beta.json']:
+        for name in ['Ghostel-Android-1.4.58-beta.67.apk', 'Ghostel-Android-1.4.58-beta.67.apk.sha256', 'android-beta.json']:
             (source / name).write_text('new synthetic ' + name)
         (target / 'android-beta.json').write_text('previous pointer')
         (target / 'Ghostel-Android-1.4.57-beta.65.apk').write_text('previous immutable APK')
@@ -144,11 +144,11 @@ volumes:
     def test_immutable_collision_blocks_all_download_changes(self):
         with tempfile.TemporaryDirectory() as name:
             source, target = self.download_fixture(Path(name))
-            (target / 'Ghostel-Android-1.4.58-beta.66.apk').write_text('different immutable contents')
+            (target / 'Ghostel-Android-1.4.58-beta.67.apk').write_text('different immutable contents')
             with self.assertRaisesRegex(AssertionError, 'Immutable Android artifact collision'):
                 release.install_downloads(source, target)
             self.assertEqual((target / 'android-beta.json').read_text(), 'previous pointer')
-            self.assertFalse((target / 'Ghostel-Android-1.4.58-beta.66.apk.sha256').exists())
+            self.assertFalse((target / 'Ghostel-Android-1.4.58-beta.67.apk.sha256').exists())
 
     def test_unexpected_download_inventory_blocks_before_pointer_changes(self):
         with tempfile.TemporaryDirectory() as name:
@@ -157,6 +157,62 @@ volumes:
             with self.assertRaisesRegex(AssertionError, 'Unexpected Android download inventory'):
                 release.install_downloads(source, target)
             self.assertEqual((target / 'android-beta.json').read_text(), 'previous pointer')
+
+    def test_only_compatible_phase_can_precede_public_distribution(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name); manifest = self.fixture(root); approval_path = root / 'approval.json'
+            def invoke(policy, calls=True):
+                manifest['policy'] = policy
+                (root / 'manifest.json').write_text(json.dumps(manifest))
+                approval = dict(owner_approved=True, manifest_sha256=release.sha(root / 'manifest.json'),
+                                core_revision=release.CORE, website_revision=release.WEBSITE,
+                                approval_reference='synthetic owner request', evidence_reference='synthetic evidence',
+                                **{key: True for key in release.REQUIRED})
+                approval['public_strict_clients_available'] = False
+                approval['production_push_calls_passed'] = calls
+                approval_path.write_text(json.dumps(approval))
+                return release.authorize(SimpleNamespace(approval=approval_path, bundle=root))
+            with patch.object(release.os, 'geteuid', return_value=0), patch.object(release.socket, 'gethostname', return_value='vps16815'), patch.object(Path, 'stat', return_value=SimpleNamespace(st_uid=0, st_mode=0o100600)):
+                self.assertTrue(invoke('MLS-compatible')['owner_approved'])
+                with self.assertRaisesRegex(AssertionError, 'Unresolved release gates'):
+                    invoke('MLS-only')
+                with self.assertRaisesRegex(AssertionError, 'Unresolved release gates'):
+                    invoke('MLS-compatible', calls=False)
+
+    def test_existing_replica_is_probed_without_key_rotation_or_restart(self):
+        from unittest.mock import MagicMock
+        current = MagicMock(); manager = MagicMock(); manager.__enter__.return_value = current
+        current.admin.command.return_value = {'setName': 'ghostel_prod_rs', 'isWritablePrimary': True}
+        current.__getitem__.return_value.release_probe.count_documents.return_value = 0
+        settings = {'MONGO_INITDB_ROOT_USERNAME': 'synthetic', 'MONGO_INITDB_ROOT_PASSWORD': 'synthetic-only',
+                    'DB_NAME': 'synthetic', 'MONGO_URL': 'mongodb://127.0.0.1:27017/?replicaSet=ghostel_prod_rs'}
+        with patch('pymongo.MongoClient', return_value=manager), patch('dotenv.dotenv_values', return_value=settings), patch.object(release, 'run') as command:
+            release.migrate_mongo()
+        command.assert_not_called()
+        current.__getitem__.return_value.release_probe.insert_one.assert_called_once()
+        current.__getitem__.return_value.drop_collection.assert_called_once_with('release_probe')
+
+    def test_unexpected_replica_blocks_without_mutation(self):
+        from unittest.mock import MagicMock
+        current = MagicMock(); manager = MagicMock(); manager.__enter__.return_value = current
+        current.admin.command.return_value = {'setName': 'unexpected', 'isWritablePrimary': True}
+        settings = {'MONGO_INITDB_ROOT_USERNAME': 'synthetic', 'MONGO_INITDB_ROOT_PASSWORD': 'synthetic-only'}
+        with patch('pymongo.MongoClient', return_value=manager), patch('dotenv.dotenv_values', return_value=settings), patch.object(release, 'run') as command:
+            with self.assertRaises(AssertionError):
+                release.migrate_mongo()
+        command.assert_not_called()
+        current.__getitem__.assert_not_called()
+
+    def test_strict_phase_reuses_exact_compatible_android_routes(self):
+        spec = importlib.util.spec_from_file_location('packager', ROOT / 'scripts/prepare-release-bundle.py')
+        packager = importlib.util.module_from_spec(spec); spec.loader.exec_module(packager)
+        baseline = 'server {\n    server_name api.ghostel.app;\n    # unchanged TLS and WS fixture\n    location = /app-release.apk { return 302 https://api.ghostel.app/downloads/Ghostel-Android-1.4.57-beta.65.apk; }\n}\n'
+        once = packager.add_android_download_locations(baseline, 'Ghostel-Android-1.4.58-beta.67.apk', 'a' * 64)
+        self.assertIn('# unchanged TLS and WS fixture', once)
+        self.assertEqual(packager.add_android_download_locations(once, 'Ghostel-Android-1.4.58-beta.67.apk', 'a' * 64), once)
+        with self.assertRaisesRegex(AssertionError, 'Existing Android location'):
+            packager.add_android_download_locations(once, 'Ghostel-Android-1.4.58-beta.67.apk', 'b' * 64)
 
     def test_backup_failure_always_unlocks_database_and_does_not_advance(self):
         from types import SimpleNamespace
