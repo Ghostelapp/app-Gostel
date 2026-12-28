@@ -1,0 +1,13 @@
+{
+  "version": "1.4.58",
+  "build": "79",
+  "bundle_id": "app.ghostel",
+  "aps_environment": "production",
+  "debuggable": false,
+  "signature_valid": true,
+  "store_profile": true,
+  "sound_assets_valid": true,
+  "call_abort_and_password_screens": true,
+  "ipa": "/Users/patrykslonecki/ghostel-mls-production-20261228/artifacts/public-beta/ios-store-79/ghostelapp.ipa",
+  "sha256": "65e047de0102f25cd18be015f50ded3cd922335aab834285d1b4b7bb428108ed"
+}

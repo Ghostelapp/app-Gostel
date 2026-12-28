@@ -1,0 +1,12 @@
+{
+  "http_status": 200,
+  "real_delivery_requested": true,
+  "latest_registration_at": "2026-12-28T01:05:21.899965+00:00",
+  "target_account": "test_android_a0a2",
+  "version": "1.4.58",
+  "version_code": 67,
+  "notification_record_confirmed_on_device": true,
+  "screen_asleep_or_dozing": true,
+  "keyguard_showing": true,
+  "scope": "generic FCM notification on signed-content Android release; MLS message notification still needs post-cutover acceptance"
+}

@@ -1,0 +1,9 @@
+{
+  "android66_to_ios78": {
+    "locked_iphone_incoming_ui": true,
+    "bidirectional_audible_voice_confirmed_by_owner": true
+  },
+  "ios78_to_android66": {
+    "bidirectional_audible_voice_confirmed_by_owner": true
+  }
+}

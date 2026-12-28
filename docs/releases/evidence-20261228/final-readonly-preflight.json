@@ -1,0 +1,14 @@
+{
+  "api_mongo_loopback": true,
+  "api_direct_connection": false,
+  "mongo_replica_set": null,
+  "website_mongo_loopback": true,
+  "website_direct_connection": false,
+  "runtime_dependency_check_passed": true,
+  "replica_key_absent": true,
+  "mongo_image_matches_pin": true,
+  "services": {
+    "ghostel-api": true,
+    "ghostel-website": true
+  }
+}

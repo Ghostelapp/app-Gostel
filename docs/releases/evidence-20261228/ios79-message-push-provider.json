@@ -1,0 +1,23 @@
+{
+  "kind": "message",
+  "registered_tokens": 3,
+  "sent": true,
+  "sent_count": 2,
+  "failed_count": 0,
+  "expo_status_code": 200,
+  "targets": [
+    {
+      "token_type": "fcm",
+      "platform": "ios",
+      "ok": true,
+      "error": null
+    },
+    {
+      "token_type": "expo",
+      "platform": "ios",
+      "ok": true,
+      "error": null
+    }
+  ],
+  "device_build": "79"
+}

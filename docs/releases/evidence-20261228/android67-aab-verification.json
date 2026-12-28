@@ -1,0 +1,11 @@
+{
+  "package": "app.ghostel",
+  "version": "1.4.58",
+  "version_code": 67,
+  "signature_valid": true,
+  "signing_certificate_sha256": "9a52dfc172e6d416aac5b836e026b2b83b87e78ca077e9d8a144746fd4b7ca3d",
+  "js_identical_to_verified_apk": true,
+  "native_libraries_identical_to_verified_apk": 108,
+  "sha256": "3a5fd7645ec687141698f26bb322cec562d442d491b55feed5cf9a8d6320cb31",
+  "size_bytes": 106561123
+}
